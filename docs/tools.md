@@ -99,6 +99,7 @@ the default `hp-fanfic`.
 | `preview_migration.py` | migrate a legacy chunk preview into chapter/segment state |
 | `preview_pipeline.py` | run preview migration, retranslation and polish end-to-end |
 | `review_preview.py` | validate preview review, record false positives and Book 1 GO/NO-GO |
+| `readability_calibrate.py` | read-only readability calibration: build reader-facing paragraph windows from translated chapter state, run target-only fluency detection at a chosen effort, write windows/results/summary under `work_temp/readability/calibration`; never edits chapter state |
 | `review_book_v2.py` | whole-book review runner (glossary + story-bible terms in blocks, category/severity issues, evidence, reports, `--limit-blocks`) |
 | `fix_review_issues.py` | apply actionable review categories at high/medium severity; deterministic glossary-variant violations bypass the severity gate; validates fixes against glossary forbidden variants and canonical targets; skips segments edited after review; `--dry-run` is plan-only; failures go to `work_temp/fix_review/manual_queue.md` |
 | `align_glossary.py` | deterministic glossary coverage and canonical-target alignment: source proper-noun coverage audit with series `coverage_ignore`, forbidden-variant scan, canonical component check, variant discovery, optional source-scoped forbidden replacement, archive restore by index + source_hash |

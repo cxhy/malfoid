@@ -274,6 +274,15 @@ auto-fixes omission, addition, mistranslation, semantic reversal, consistency an
 terminology issues at high or medium severity; low-severity advisory checks and
 style suggestions are left for triage and listed separately. A confirmed issue whose review-time target contains a glossary `forbidden_targets` variant is a deterministic terminology violation and is collected even when marked low severity; other low-severity issues remain skipped.
 
+Readability calibration is a read-only pre-delivery experiment: it builds
+reader-facing paragraph windows from the rendered target (single-newline sources
+become paragraph breaks, and `---` is only an optional hard boundary), then runs
+a target-only fluency detection at the requested effort. It writes windows,
+results and a summary under `work_temp/readability/calibration` and never edits
+chapter state. A later delivery pass will use the same windowing contract, but
+only after calibration shows it catches known awkward passages without treating
+every natural-but-imperfect sentence as a defect.
+
 Translation saves chapter state after every completed batch, so an interrupted
 run keeps all finished batches. `--max-seconds N` stops gracefully between
 batches and returns `stopped=true`; rerunning the same command resumes from the
