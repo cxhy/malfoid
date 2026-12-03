@@ -32,15 +32,15 @@ works/<series-id>-<slug>/          # 一个系列一个根目录
 3. **预扫描**：整本书源齐了再做；`prescan_book.py` 按章并行（默认 2），生成 digest、style brief、synopsis、book story bible，并合并进系列 bible。
 4. **翻译**：`translate_book_v2.py` 先做 AI 术语对齐（系列书默认；low effort；覆盖缺口先由模型提出 alias/新词/忽略/未决，确定性校验后写入系列主表并同步书副本，未决或仍有缺口则拒绝开始翻译），再按 token 预算打包，等长 JSON 数组，校验数量/完整/非空；协议失败重试 2 次，最后逐段回退，不静默丢段。
 5. **润色**：翻译入口默认接着润色，固定轻改；加载 `translation-polish-zh` skill 的轻改模式（只取对照原文润色的部分，不含翻译流程），项目 `polish.md` 作为最高优先级覆盖；只改句子、节奏、对白和翻译腔，段落顺序不变，不新增原文没有的动作、感官细节或心理活动。
-6. **审查**：`review_book_v2.py` 按全书连续块审查；结构化 JSON + JSON mode，非法输出递归二分到单段，单段有限重试，总调用有预算；原始失败响应落 `work_temp/review_traces/`；候选经证据核对，矛盾做冲突仲裁；只出建议，不改正文。审查注入 profile 规则，避免把 AU 改动“纠正”回原著。v2 审查同时承担忠实度（漏译/增译/误译/语义反转）和跨章一致性；证据核对会读取术语表，`terminology` 候选精确命中 `forbidden_targets` 时确定性确认，不再被证据层自我否决。
-7. **交付**：`book_delivery.py` 先自动把书内新词回并系列主表并同步全系列（不回并全局表；有冲突默认拒绝交付，`--allow-glossary-conflicts` 仅排障），再从段落状态渲染完整 `translation/<Title>.md`，用 `build_html.py` + `template.html` 生成单份 HTML；Markdown 超过 80,000 字符时，额外按章边界均匀切出 `translation/<Title> - Part N.md`。
+6. **审查**：`review_book_v2.py` 默认按全书连续块审查；`--chapters` 只审选定章，报告写到 `translation/review/ch-NN`（多章为 `ch-08-ch-09`），`--limit-blocks` 的冒烟结果写到 `ch-NN/smoke`。结构化 JSON + JSON mode，非法输出递归二分到单段，单段有限重试，总调用有预算；原始失败响应落 `work_temp/review_traces/`；候选经证据核对，矛盾做冲突仲裁；只出建议，不改正文。审查注入 profile 规则，避免把 AU 改动“纠正”回原著。v2 审查同时承担忠实度（漏译/增译/误译/语义反转）和跨章一致性；证据核对会读取术语表，`terminology` 候选精确命中 `forbidden_targets` 时确定性确认，不再被证据层自我否决。
+7. **交付**：`book_delivery.py` 先自动把书内新词回并系列主表并同步全系列（不回并全局表；有冲突默认拒绝交付，`--allow-glossary-conflicts` 仅排障），再从段落状态渲染完整 `translation/<Title>.md`，用 `build_html.py` + `template.html` 生成单份 HTML；Markdown 超过 80,000 字符时，额外按章边界均匀切出 `translation/<Title> - Part N.md`。`--chapters` 则只交付选定章，每章写 `translation/<Title> - Ch NN.md` + `.html`，不写未完成的全书文件。
 
 ## 关键规则
 
 - **性转马尔福**：全名德拉科妮娅·马尔福，单独出现德拉科妮娅，昵称德拉；代词“她”；禁止“达西”和“德拉科”。
 - **术语先行**：人物、地名、咒语、学院、专有物品按官方译名固定；全局表只和原著 HP 对齐（性转马尔福统一为德拉科妮娅是唯一项目例外），系列特有词进系列主表，书内新词回并系列主表。表里没有的专名按通行译法音译并全书一致。术语表支持 `forbidden_targets`，交付前的漂移扫描会拦截旧译名。系列书翻译前和交付前都会做覆盖审计：翻译前由 `glossary_align_ai.py` 让 low effort 模型判断半名/别名/新词，校验后写入系列主表；未决或仍有缺口则拒绝开始翻译。交付前仍由 `align_glossary.py` 做确定性覆盖审计，原文专名未进术语表时拒绝交付。
 - **译文标准**：读起来像中文原创小说；中文标点、中文引号；不保留英文原词；不添加译者注。
-- **模型**：只用本机 pi 的本地模型 `deepseek-v4-1-flash/DeepSeek-V4.1-Flash-1017-TensorFold-Zig`；推理 token 计入 `max_tokens`；翻译/润色默认 low（质量优先，慢一点可以接受）；预扫描和审查默认 none；审查后的修复默认 low。本地端点默认单流；启动并行任务前先跑 `tools/preflight_model.py`。
+- **模型**：只用本机 pi 的本地模型 `deepseek-v4-1-flash/DeepSeek-V4.1-Flash-1017-TensorFold-Zig`；推理 token 计入 `max_tokens`；翻译/润色默认 low（质量优先，慢一点可以接受）；预扫描和审查默认 none；审查后的修复默认 low；中文流畅度检查默认 medium。本地端点默认单流；启动并行任务前先跑 `tools/preflight_model.py`。
 - **原文更新**：旧版本 `source/`、`work_temp/`、`meta.json`、译文和交付文件归档到 `<book>/archive/<时间戳>/`，不删除。
 
 ## 失败处理（v2）
@@ -74,21 +74,41 @@ works/<series-id>-<slug>/          # 一个系列一个根目录
 # 3. 翻译 + 润色（默认润色、effort low；按批落盘，--max-seconds 到时优雅退出）
 .venv/bin/python tools/translate_book_v2.py works/<series>/books/book-01 --effort low
 .venv/bin/python tools/translate_book_v2.py works/<series>/books/book-01 --max-seconds 3000
+# 按章翻译：一次只跑选定章，完成一章就停；续跑同一命令
+.venv/bin/python tools/translate_book_v2.py works/<series>/books/book-02 --chapters 8 --effort low
 
 # 3b. 重新润色已有译文（对照原文；先备份章节状态）
 .venv/bin/python tools/repolish_book_v2.py works/<series>/books/book-01 --effort low
 .venv/bin/python tools/repolish_book_v2.py works/<series>/books/book-01 --chapters 1 --dry-run
 
-# 4. 全书审查（issues 带 category/severity；风格建议单独列；--workers 省略时自动跑 preflight；改 prompt/effort/profile 后先 --limit-blocks 1 小样验证（写到 review/smoke））
+# 3c. 中文流畅度检查（交付前可选；先只读标定，再用 --apply 写回）
+# 标定：只读，不碰章节状态；先看已知别扭段落 + 对照窗口
+.venv/bin/python tools/readability_calibrate.py works/<series>/books/book-01 \
+  --chapters 1 --known-phrase "<已知别扭句子>" --controls 7 --effort medium
+# 编辑：默认 dry-run，只出报告；--apply 才写回，逐窗过结构/长度/忠实度检查，失败回滚并备份
+.venv/bin/python tools/readability_pass.py works/<series>/books/book-01 --chapters 1 --effort medium
+.venv/bin/python tools/readability_pass.py works/<series>/books/book-01 --chapters 1 --effort medium --apply
+
+# 4. 审查（issues 带 category/severity；风格建议单独列；--workers 省略时自动跑 preflight；改 prompt/effort/profile 后先 --limit-blocks 1 小样验证（全书写到 review/smoke，按章写到 ch-NN/smoke））
 .venv/bin/python tools/review_book_v2.py works/<series>/books/book-01 --effort none
 .venv/bin/python tools/review_book_v2.py works/<series>/books/book-01 --effort none --limit-blocks 1
+# 按章审查：报告写到 translation/review/ch-NN，不覆盖全书报告
+.venv/bin/python tools/review_book_v2.py works/<series>/books/book-02 --chapters 8 --effort none
 
 # 5. 按审查建议修复（只自动修复误译/漏译/增译/语义反转/一致性问题；风格建议跳过；确定性术语变体命中 forbidden_targets 时不受 low severity 限制；审查后手工改过的段会按审查时译文识别并跳过；--dry-run 只出计划、不调模型；默认幂等续跑、effort low）
 .venv/bin/python tools/fix_review_issues.py works/<series>/books/book-01 --effort low
+# 按章修复：指向该章的审查目录
+.venv/bin/python tools/fix_review_issues.py works/<series>/books/book-02 \
+  --review-dir works/<series>/books/book-02/translation/review/ch-08 --effort low
 
 # 6. 交付 Markdown + HTML（先自动回并术语到系列主表并同步全系列；默认先跑 verify_book，失败不交付；章标题按章号/范围确定性生成）
 .venv/bin/python tools/book_delivery.py works/<series>/books/book-01 \
   --title "<book-title>" --author "<author>"
+# 按章交付：每章单独写 <title> - Ch NN.md/.html，不写未完成的全书文件
+.venv/bin/python tools/book_delivery.py works/<series>/books/book-02 --chapters 8 \
+  --title "<book-title>" --author "<author>"
+# 章节级检查（也可用 --chapters 只查选定章）
+.venv/bin/python tools/verify_book.py works/<series>/books/book-02 --chapters 8 --strict-coverage
 
 # 6b. 术语表同步（全局 + 系列 -> 书级副本；交付会自动回并，手动 --merge-back 用于交付前单独整理）
 .venv/bin/python tools/sync_glossary.py works/<series>
@@ -113,10 +133,11 @@ Pandoc 在项目 venv 里；`build_html.py` 需要 PATH 中包含 pypandoc 自�
 ## 交付规则
 
 - 一本书一个 work；单学年/单卷作品交付完整 `translation/<作品原名>.md` + 单份 `.html`；超过 80,000 字符时再交付按章均匀切分的 `Part N.md`。
+- 源文未完结或需要逐章推进时，用 `--chapters` 按章翻译、审查、修复和交付：每章写 `<title> - Ch NN.md` + `.html`，不生成未完成的全书文件；书目录仍按 `books/book-NN` 管理。
 - 分卷只按章边界切；单章本身超过上限直接报错，不切章内。完整 Markdown 保留为母版，不计入分卷上限。
 - 跨学年作品按书拆成多个 work，每本书单独交付，不再用 v1 的分卷脚本。
 - 最终 HTML 必须走 `tools/build_html.py` 套 `template.html`，不能裸 Pandoc。
-- 交付前自动跑 `tools/verify_book.py`：完整性、禁用称谓、英文残留、术语变体、章标题、译文覆盖率；有 error 就拒绝交付，`--skip-verify` 仅供排障。译文覆盖率默认出 warning（目标过短、句子密度骤降、疑似漏掉场景尾段），`--strict-translation-coverage` 可将其升级为 error。
+- 交付前自动跑 `tools/verify_book.py`：完整性、段落结构与源文一致、禁用称谓、英文残留、术语变体、章标题、译文覆盖率；有 error 就拒绝交付，`--skip-verify` 仅供排障。译文覆盖率默认出 warning（目标过短、句子密度骤降、疑似漏掉场景尾段），`--strict-translation-coverage` 可将其升级为 error。
 - `translation/` 顶层只放最终文件；中间产物放 `translation/review/`、`work_temp/prescan/` 等。
 
 ## 开发进度

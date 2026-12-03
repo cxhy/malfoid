@@ -1,430 +1,504 @@
-# Pipeline contract
+# Pipeline contract (v2)
 
-Malfoid's pipeline is a sequence of scripts that read and write a **work directory**.
-Nothing is stored in a database or daemon: the directory is the state.
+v2 is the active pipeline. The v1 chunk-based contract is archived at
+[`archive/v1/docs/pipeline-v1.md`](../archive/v1/docs/pipeline-v1.md); v1 tools live
+under `archive/v1/tools/` and are not used. This document describes only the current
+v2 workflow.
 
-> **v2 is the active pipeline.** v1 tools are archived under `archive/v1/tools/`
-> and are not used. The v2 section below is the current contract; the v1 stages
-> remain as historical reference.
+The pipeline is file-based: **the work directory is the state**. There is no database
+or daemon. A book is the unit of execution; a chapter stores its progress as one JSON
+document; a translated paragraph (a **segment**) is the smallest state unit.
 
-## Work directory layout
-
-A series has one root directory; each book is a sub-work and the unit of execution
-(ADR 0001). Legacy single-book works keep the flat layout. The workspace global
-glossary lives at `glossary/hp.json` (tracked): canonical HP terms and the
-project-wide gender-swapped Malfoy rule only, never series-specific or AU terms.
+## 1. Directory layout
 
 ```text
-glossary/hp.json                global canonical glossary (tracked)
+glossary/hp.json                     global canonical glossary (tracked)
 works/<series-id>-<slug>/
-├── series.json               series title, author, book list, order, status
-├── glossary.json             series master (global baseline + series terms/overrides)
-├── story_bible.md            series-level reference
-└── books/book-NN/            one book per sub-work
-    ├── meta.json             title, author, tags, rating, chapters, source URL
+├── series.json                      series title, author, book list, status
+├── glossary.json                    series master glossary (global baseline + series terms)
+├── story_bible.md                   series-level reference (built from prescan)
+└── books/book-NN/                   one book per sub-work
+    ├── meta.json                    title, author, chapters, source_complete, source files
     ├── source/
-    │   ├── original.html|pdf the downloaded source
-    │   └── work.md           chapter-aligned Markdown (v1)
-    │   └── chapters/ch-NN.json  segment state (v2)
-    ├── work_temp/            translation state (the source of truth)
-    │   ├── chunk0001.md      source chunk (v1)
-    │   ├── output_chunk0001.md  raw translation (v1)
-    │   ├── prompt_ctx/       glossary + neighbour excerpts per chunk
-    │   ├── manifest.json     chunk metadata
-    │   ├── progress.jsonl    per-chapter translation progress
-    │   ├── usage.jsonl       per-call model usage and duration
-    │   ├── review_cache/     complete review blocks keyed by content + rules
-    │   ├── review_traces/    raw responses from rejected review calls
-    │   └── fix_review/       fix log + idempotency state
+    │   ├── work.md                  chapter-aligned source Markdown (generated)
+    │   └── chapters/ch-NN.json      segment state: source, source_hash, target
+    ├── work_temp/
+    │   ├── glossary.json            book working glossary (global + series + local)
+    │   ├── progress.jsonl           per-chapter translation progress
+    │   ├── usage.jsonl              translation/polish model usage
+    │   ├── glossary_alignment_usage.jsonl
+    │   ├── prescan/                 chapter digests, style brief, synopsis, book story bible
+    │   ├── review_cache/            completed review blocks (content + rules fingerprint)
+    │   ├── review_traces/           raw responses from failed review calls
+    │   ├── readability/calibration/ read-only fluency reports
+    │   ├── readability/pass/        fluency edit reports
+    │   └── fix_review/              fix log, state, manual queue
     ├── translation/
-    │   ├── draft/            unpolished merged book
-    │   ├── polished/         polished text + book.md + book.html
-    │   ├── proofread/        per-chunk fidelity reports (legacy)
-    │   ├── review/           structured review JSON + human summaries
-    │   ├── <Title>.md / .html  final full Markdown + single HTML
-    │   └── <Title> - Part N.md  balanced Markdown parts (when over the limit)
-    └── archive/<timestamp>/  previous source version after an incremental update
-
-works/<work-id>-<slug>/       legacy single-book work (unchanged)
+    │   ├── <Title>.md / .html       full-book delivery
+    │   ├── <Title> - Part N.md      chapter-boundary parts when over the split limit
+    │   ├── <Title> - Ch NN.md/.html per-chapter delivery
+    │   └── review/                  structured review reports + summaries
+    └── archive/<timestamp>/         superseded chapters, meta and delivery artifacts
 ```
 
-Content directories (`works/`, source folders) are git-ignored. Only tooling lives in
-the repository.
+Content directories (`works/`, source folders) are git-ignored. The global glossary
+`glossary/hp.json` is tracked; only canonical HP terms and the project-wide
+gender-swapped Malfoy rule belong there.
 
-## Stages
+## 2. Source intake
 
-### 1. Convert the source
+Converters turn a download into Markdown and metadata:
 
-| Source | Tool | Notes |
+| Source | Tool |
+|---|---|
+| AO3 HTML export | `tools/ao3_convert.py` |
+| FicHub HTML export | `tools/fic_convert.py` |
+| Chapter-numbered PDF | `tools/pdf_convert.py` |
+| Chapter-numbered TXT | `tools/txt_convert.py` |
+| malfoid.lol EPUB | `tools/epub_convert.py` |
+| SpaceBattles scrape | `tools/sb_convert.py` |
+
+`tools/ingest_book_v2.py` creates the series root and book sub-work if needed, then
+ingests one or more source files into `source/chapters/`:
+
+```bash
+.venv/bin/python tools/ingest_book_v2.py \
+  --series-root works/<series-id>-<slug> \
+  --series-id <series-id> \
+  --title "<series-title>" \
+  --author "<author>" \
+  --book 1 --title-book "Book 1" \
+  --source "<source-file-1>" "<source-file-2>" \
+  [--incomplete]
+```
+
+Source parsing rules:
+
+- Serialized chapter markers (`Ch 6`, `Ch 23.5`, `Ch 9 (Combination)`, `Chapter 13 —
+  Turning the Tables`) are authoritative. Range markers such as `Ch 1-4` and
+  `Ch18-19-20` also record `covered_chapters`.
+- A standalone `---` line is a scene boundary: it becomes a `separator` segment with
+  target `---`, not prose.
+- Long paragraphs split first at line boundaries, then at sentence boundaries, so a
+  segment does not begin or end mid-dialogue when the source has line breaks.
+- `source_start` / `source_end` record source offsets for diagnostics.
+- Sources without chapter markers continue numbering after the last ingested chapter.
+- `--incomplete` leaves `source_complete: false`; a whole-book prescan refuses to run
+  until the source is complete.
+- Re-ingesting the same book carries targets forward by `source_hash` for segments
+  whose source text is byte-for-byte unchanged. Changed chapters and stale chapter
+  files are archived under `archive/<timestamp>/`, not deleted.
+
+**Re-ingest caution.** If old source files lack serialized markers, a full re-ingest
+starts numbering from 1 and can renumber existing chapters. Before re-ingesting an
+already-translated book, verify the resulting chapter numbers and restore from
+`archive/` if necessary. Chapter markers in the source are the reliable mapping.
+
+## 3. Glossary
+
+There are three layers:
+
+| Layer | File | Scope |
 |---|---|---|
-| AO3 HTML export | `tools/ao3_convert.py` | chapter divs, preface metadata |
-| FicHub HTML export | `tools/fic_convert.py` | `div#chap_N` structure |
-| Chapter-numbered PDF | `tools/pdf_convert.py` | rebuilds paragraphs from indentation |
+| Global | `glossary/hp.json` | Canonical HP terms + gender-swapped Malfoy rule; tracked |
+| Series | `works/<series>/glossary.json` | Global baseline + series-specific terms/overrides |
+| Book | `books/book-NN/work_temp/glossary.json` | Working copy: global + series + book-local additions |
 
-All converters write `source/work.md` and `meta.json`.
+Resolution is global → series → book. A global canonical target wins unless a series
+term sets `override_global`. Book-local terms supplement the series master and are
+merged back before delivery; the global table is never modified by book work.
 
-### 1b. Source segments and hard boundaries
+Before translation, `translate_book_v2.py` audits source proper-noun coverage against
+the glossary. For a series book with missing candidates it calls
+`tools/glossary_align_ai.py`: a low-effort model classifies each candidate as an alias
+of an existing term, a new series term, a deliberate coverage exception, or
+unresolved. The model only proposes structured decisions; deterministic validation
+rejects invalid targets, unknown term ids, duplicates, and unresolved candidates.
+New terms are inserted before aliases are resolved, so an alias may point to a term
+introduced in the same batch. Valid decisions are written to the series master and
+synced to every book. If coverage remains non-zero, translation refuses to start.
 
-A standalone `---` line is a scene boundary, not text: it becomes a `separator`
-segment with target `---`. Long paragraphs are split first at line boundaries and
-then at sentence boundaries, so a segment does not start or end mid-dialogue when
-the source has line breaks. `verify_book` reports translation-coverage suspects
-(short targets, collapsed sentence density, possible missing scene tails); use
-`--strict-translation-coverage` to make them blocking.
+Glossary entries may carry:
 
-### 2. Chunk and glossary
+- `forbidden_targets` — delivery and fix scan for these variants;
+- `canonical_forms` — accepted abbreviations or alternate target components;
+- `forbidden_source_scoped` — check/replace a variant only when the source contains
+  the term;
+- `coverage_ignore` — series-level common words/title fragments that look like proper
+  nouns but are not terms.
+
+`tools/align_glossary.py` performs the deterministic audit without model calls:
+coverage, forbidden variants, canonical component checks, variant discovery, and
+optional source-scoped replacement. `tools/sync_glossary.py` refreshes book copies;
+`--merge-back` merges book-local terms into the series master only.
+
+## 4. Translation and polish
 
 ```bash
-python .pi/skills/translate-book/scripts/convert.py \
-  works/<work>/source/work.md --olang zh --chunk-size 12000 --temp-root works/<work>
-python .pi/skills/translate-book/scripts/glossary.py count-frequencies works/<work>/work_temp
-python tools/make_prompt_ctx.py works/<work>/work_temp
+.venv/bin/python tools/translate_book_v2.py works/<series>/books/book-NN \
+  --effort low [--chapters 8,9] [--max-seconds 1500]
 ```
 
-`work_temp/glossary.json` holds terms as `{"source", "target", "aliases", "notes"}`.
-Update it as new names appear, then rerun frequency counting and prompt-context
-generation so later chunks see the updated table.
+The tool translates **pending** segments only, then polishes them. Existing targets
+are left alone, so rerunning the same command resumes where the previous run stopped.
+`--chapters` limits the run to selected chapters; `--max-seconds` stops gracefully
+between saved batches and returns `stopped=true`.
 
-### 2b. Whole-book prescan (HP fanfic story bible)
+Prompt content for a translation batch:
+
+- active profile translation rules;
+- glossary entries whose source or alias occurs in the batch (not the whole table);
+- the last two logical blocks of the previous chapter as read-only neighbour context;
+- the numbered source segments.
+
+The batch protocol is an equal-length JSON array. Validation checks count, completeness,
+and non-empty targets. A protocol failure retries up to two additional times; if the
+batch still fails, each segment gets a single fallback call. Results are saved after
+every batch. A segment either ends with a target or records a failure; nothing is
+silently dropped.
+
+Polish runs in the same command by default. It loads the `translation-polish-zh` skill
+in `轻改` mode and appends the profile's `polish.md` last as a highest-priority
+override. The prompt carries each segment's source alongside its target, so polish can
+check fidelity as well as translationese. It only changes sentences, rhythm, dialogue,
+and translation-like phrasing; paragraph order and story facts stay fixed. Structural
+validation checks paragraph breaks, separators, and quote boundaries.
+Quote validation compares a signature (open/close counts, starts with an open quote,
+ends with a close quote) against the original target; a dropped closing quote can be
+repaired when the source is balanced, while a wrongly added closing quote is rejected.
+Polish failures retry, then fall back to the original target and are recorded.
+
+There is no separate per-chunk proofread stage in v2. Fidelity is checked by review.
+
+## 5. Review
 
 ```bash
-python tools/build_prescan.py works/<work> --effort low
-# reuse existing chapter digests without calling the model:
-python tools/build_prescan.py works/<work> --reuse-digests
+.venv/bin/python tools/review_book_v2.py works/<series>/books/book-NN \
+  --effort none [--chapters 8] [--limit-blocks 1] \
+  [--max-calls 256] [--max-review-segments 60]
 ```
 
-The prescan is the Wenyi-style book-understanding layer, specialised for Harry Potter
-fanfiction. It writes under `work_temp/prescan/`:
+Review blocks are planned over the whole book as one contiguous segment sequence, or
+over selected chapters with `--chapters`. Each segment gets an unambiguous global
+review index; issues are mapped back to chapter/local positions before evidence
+verification.
+
+Each block prompt receives the active profile's proofread and book-review rules, the
+merged glossary, and unambiguous English→Chinese rows from the book/series story
+bibles. Review covers sentence-level fidelity (omission, addition, mistranslation,
+semantic reversal, term/spell accuracy) and cross-chapter consistency. It is advisory:
+it writes only under `translation/review/` and never edits chapter state.
+
+Output handling:
+
+- Structured JSON with `category`, `severity`, evidence, and a proposed fix.
+- Invalid JSON is repaired only at boundaries (fence, missing outer delimiter);
+  structural repairs are rejected.
+- A rejected block bisects recursively down to single segments, then retries each
+  segment a bounded number of times.
+- `--max-calls` (default 128) bounds total calls per block; `--max-review-segments`
+  (default 40) caps segments per prompt.
+- Raw failure responses go to `work_temp/review_traces/`; completed blocks are cached
+  under `work_temp/review_cache/` by content + rules fingerprint.
+- Evidence verification checks candidates against the text and glossary; conflicting
+  candidates go to arbitration. A candidate whose anchor target exactly hits a
+  glossary `forbidden_targets` variant is confirmed deterministically without a model
+  call.
+
+Review defaults to effort `none`; low reasoning stalls large review blocks on the local
+model. The per-call timeout is `MALFOID_REVIEW_TIMEOUT` (default 900s). When `--workers`
+is omitted, the runner probes the endpoint with `preflight_model.py`; the local endpoint
+is usually serial.
+
+Chapter-scoped reports go under `translation/review/ch-NN` (multiple chapters use
+`ch-08-ch-09`); `--limit-blocks 1` writes a smoke report under `.../smoke` so prompt
+changes can be tested without overwriting the full review.
+
+## 6. Fix review issues
+
+```bash
+.venv/bin/python tools/fix_review_issues.py works/<series>/books/book-NN \
+  --review-dir works/<series>/books/book-NN/translation/review/ch-NN \
+  --effort low [--dry-run]
+```
+
+The fixer reads confirmed issues and applies one target per affected segment. It only
+auto-fixes omission, addition, mistranslation, semantic reversal, consistency, and
+terminology issues at high or medium severity. Low-severity advisory checks and style
+suggestions are skipped for human triage. A confirmed issue whose review-time target
+contains a glossary `forbidden_targets` variant is deterministic and is collected even
+when marked low.
+
+Before calling the model, the fixer compares the current target with the target
+recorded at review time and skips segments edited after review, so manual repairs are
+not overwritten. It validates the corrected target against the source length, not the
+previous target. Applied segments are recorded in `work_temp/fix_review/state.json`;
+reruns are idempotent. `--dry-run` is plan-only and makes no model calls or writes.
+Failed targets go to `work_temp/fix_review/manual_queue.json` and `.md`.
+
+## 7. Chinese fluency check
+
+The translation/polish path optimizes fidelity and removes translationese. The
+readability path is a separate, reader-facing check: it asks whether the Chinese reads
+naturally **without seeing the English source**, then optionally applies minimal
+source-aware edits. It has two tools.
+
+### 7a. Read-only calibration
+
+```bash
+.venv/bin/python tools/readability_calibrate.py works/<series>/books/book-NN \
+  --chapters 9 --list-only
+.venv/bin/python tools/readability_calibrate.py works/<series>/books/book-NN \
+  --chapters 9 --known-phrase "我的家已经变成一场阴谋" --controls 7 --effort medium
+```
+
+`readability_calibrate.py` builds reader-facing paragraph windows from translated
+chapter state. It never edits chapter state.
+
+Windowing contract:
+
+- Rendered target paragraphs are used, including `render_markdown` paragraph repair
+  and line-break normalization.
+- Headings and `---` separators are hard boundaries.
+- Normal windows target 600 characters (hard max 1000, max 12 paragraphs); dialogue-
+  heavy windows target 800 characters (hard max 1200, max 15 paragraphs) so an exchange
+  is not cut in half.
+- Each window carries read-only context paragraphs before/after; dialogue windows use
+  a wider context.
+
+The detection prompt is target-only. It presents the model as a first-time reader and
+only marks `not_fluent` when the reader would understand a different meaning, must
+re-read to know who did what, or the sentence is not viable Chinese without mentally
+supplying a word. Merely imperfect or less elegant wording stays `fluent`. Symptoms
+are limited to collocation failure, unclear reference, broken syntax, register mismatch,
+overly broad wording causing misunderstanding, and literal English metaphor.
+
+Outputs under `work_temp/readability/calibration/` (or `--output-dir`):
+
+| File | Content |
+|---|---|
+| `windows.json` | window plan: ids, paragraphs, context, character counts |
+| `results.json` | per-window verdict and issues |
+| `summary.md` | fluent / not-fluent / protocol-failure summary table |
+| `usage.jsonl` | model usage |
+| `traces/` | raw responses for protocol failures |
+
+Selection options: all windows by default; `--window-ids` for specific windows;
+`--known-phrase` to find a known awkward passage; `--controls N` to add N evenly spaced
+control windows. `--list-only` writes the window plan without calling the model.
+The default chapter selection is 9, so pass `--chapters` explicitly.
+
+Calibrate first on a known awkward passage plus controls. If detection treats natural
+but imperfect prose as defects, adjust the prompt/window contract before applying edits.
+
+### 7b. Source-aware edit pass
+
+```bash
+# dry run: detect and propose edits, write reports, do not touch chapter state
+.venv/bin/python tools/readability_pass.py works/<series>/books/book-NN \
+  --chapters 9 --effort medium
+
+# apply validated edits
+.venv/bin/python tools/readability_pass.py works/<series>/books/book-NN \
+  --chapters 9 --effort medium --apply
+```
+
+`readability_pass.py` is the edit companion. It runs the same target-only detection,
+then sends only flagged windows to a source-aware edit phase. The edit prompt asks for
+minimal expression changes only, preserving facts, numbers, names, terminology,
+speakers, negation, AU settings, and paragraph order.
+
+An edit is applied only when:
+
+- `before` text is uniquely located in one segment target;
+- the replacement stays inside one segment;
+- paragraph breaks, quote boundaries, and segment structure are preserved;
+- target length changes by no more than 20% or 20 characters.
+
+After applying a window, each changed segment gets a source-vs-target fidelity check
+with relevant glossary terms. If any changed segment fails fidelity, the whole window is
+reverted. Chapter state is backed up under
+`archive/readability-<timestamp>/source/chapters/` before the first write. Without
+`--apply`, the tool detects and proposes edits but does not write chapter state.
+
+Outputs under `work_temp/readability/pass/ch-NN/`:
+
+| File | Content |
+|---|---|
+| `windows.json` | window plan |
+| `detection.json` | target-only verdicts |
+| `edits.json` | proposed edits and apply results |
+| `fidelity.json` | source-vs-target checks for changed segments |
+| `chapter-before.md` / `chapter-after.md` | rendered chapter before/after |
+| `diff.md` | unified diff |
+| `progress.jsonl` | per-window progress |
+| `summary.md` | applied / reverted / not-fluent counts |
+
+Recommended order: calibrate → edit pass (`--apply`) → `verify_book.py` → delivery.
+The readability pass is not a delivery gate and does not run automatically for the
+whole book; it is a targeted pre-delivery polish for Chinese fluency.
+
+## 8. Verify and deliver
+
+```bash
+.venv/bin/python tools/verify_book.py works/<series>/books/book-NN \
+  --chapters 8 --strict-coverage --coverage-min-count 3
+
+.venv/bin/python tools/book_delivery.py works/<series>/books/book-NN \
+  --chapters 8 --title "<book-title>" --author "<author>"
+```
+
+`verify_book.py` is deterministic and makes no model calls. It checks completeness,
+paragraph structure against the source, forbidden names, English residue, glossary
+variant drift, chapter headings, glossary coverage, and translation coverage.
+
+Blocking errors: missing targets, unrepairable paragraph-structure mismatches, forbidden
+names, English residue, glossary variants, and (for series books) uncovered source
+proper nouns. Warnings: repairable paragraph mismatches, canonical target misses,
+heading-format issues, and translation-coverage suspects (short targets, collapsed
+sentence density, possible missing scene tails). `--strict-translation-coverage`
+upgrades coverage suspects to errors. `--allow-coverage-gaps` is for triage only.
+
+`book_delivery.py` first merges book-local glossary terms into the series master and
+syncs every book in the series (conflicts block delivery unless
+`--allow-glossary-conflicts` is passed). It then renders translated segment state to
+`translation/<title>.md` and builds HTML through `tools/build_html.py` and the bundled
+template. It does not use bare Pandoc.
+
+Delivery modes:
+
+- **Full book** — writes `<title>.md` + `<title>.html`. If Markdown exceeds
+  `--split-md-chars` (default 80,000), it also writes chapter-boundary parts
+  `<title> - Part N.md`. `balanced` packs chapters into the fewest parts;
+  `per-chapter` writes one part per chapter. Parts never split inside a chapter.
+- **Selected chapters** — `--chapters` writes `<title> - Ch NN.md` + `.html` and does
+  not write full-book files, so an unfinished book never looks complete.
+
+Chapter headings are generated deterministically from recorded chapter numbers/ranges,
+so model heading drift cannot reach the reader-facing Markdown. `--skip-verify` is for
+debugging only.
+
+## 9. Prescan and story bible
+
+```bash
+.venv/bin/python tools/prescan_book.py works/<series>/books/book-NN --workers 1 --effort none
+```
+
+Prescan requires `source_complete: true` and chapter state for every chapter. It writes
+under `work_temp/prescan/`:
 
 | Artifact | Purpose |
 |---|---|
-| `chapter_digests/ch-NN.md` | per-chapter digest: plot, people, timeline, status, secrets, magic, voice, foreshadowing |
+| `chapter_digests/ch-NN.md` | plot, people, timeline, status, secrets, magic, voice, foreshadowing |
 | `style_brief.md` | narrative voice and character voices |
-| `book_synopsis.md` | translation-only whole-book arc and future facts |
-| `story_bible.md` | HP-fanfic reference: canon divergence, character registry, timeline, secrets/reveals, status |
-| `chunk_map.json` | chunk → chapter mapping |
-| `meta.json` | source hashes, profile version, model usage, cache identity |
+| `book_synopsis.md` | whole-book arc and future facts for translation |
+| `story_bible.md` | HP-fanfic reference: canon divergence, characters, timeline, secrets, status |
+| `chunk_map.json` | chapter mapping |
+| `meta.json` | source hashes, profile version, usage, cache identity |
 
-Digests are content-addressed (`cache/digest-<sha>.md`). A rerun reuses verified digests
-and only calls the model for changed chapters or changed inputs; `--force` regenerates
-everything.
+Digests are content-addressed (`digests/<sha>.md`); a rerun reuses unchanged chapters and
+only calls the model for changed inputs. `--force` regenerates everything. Prescan
+merges the book story bible into the series `story_bible.md`.
 
-### 3. Translate
+**Current consumption.** The series/book story-bible **term tables** feed review and
+fix through `book_state.load_context_terms`; the glossary wins on conflicts. The
+digests, style brief, and synopsis are not currently injected into translation or
+polish prompts. Translation prompts use the profile rules, relevant glossary terms,
+and neighbour context only. Treat prescan as a reference/term source, not a mandatory
+translation-context stage.
 
-```bash
-python tools/translate_all.py works/<work>/work_temp --workers 1 --effort low
-# single chunk:
-python tools/translate_chunk.py works/<work>/work_temp chunk0001 --effort low
-```
-
-Each chunk gets its own prompt: the HP profile rules, glossary table, style brief, story
-bible, book synopsis, chapter digest, recent translated context, next-chunk lookahead and
-read-only neighbour excerpts. Output goes to `work_temp/output_chunkXXXX.md`; the raw
-translation is never overwritten by polishing.
-
-### 4. Polish
-
-```bash
-python tools/polish_all.py works/<work> --effort minimal
-# validate existing polished chunks and retry structurally broken ones:
-python tools/polish_all.py works/<work> --recheck --effort minimal
-```
-
-Polishing writes `translation/polished/chunkXXXX.md` and runs structural checks:
-heading count, block count, Chinese-length ratio, glossary terms, forbidden names and
-English residue. `--split 2/3/4` retries oversized chunks in smaller pieces.
-
-### 5. Proofread
-
-```bash
-python tools/proofread_all.py works/<work> --workers 1 --effort low
-```
-
-Proofreading uses a **fresh context** per chunk: English source, polished Chinese and
-the glossary only. Reports go to `translation/proofread/chunkXXXX.md` with a fixed
-structure:
-
-```markdown
-## 严重（影响情节、人物、因果）
-## 一般（信息点偏差、术语、语气强度）
-## 轻微（标点、指代模糊、可读性）
-结论：PASS | FAIL
-```
-
-Each item names the translated phrase, the source phrase and the minimal fix. FAIL
-chunks are repaired with `tools/fix_proofread.py`, rechecked with
-`tools/check_polished.py`, then proofread again in a new context.
-
-### 6. Merge and deliver
-
-```bash
-python tools/merge_polished.py works/<work>
-python tools/build_html.py works/<work>
-python tools/finalize.py works/<work>
-```
-
-`build_html.py` renders through the bundled web template; do not use bare
-`pandoc --standalone`, which loses typography. `finalize.py` copies the HTML and
-Markdown deliverables to the top of `translation/` and moves superseded merged files
-to `translation/draft/`.
-
-### 7. Multi-year volumes
-
-```bash
-python tools/split_volumes.py works/<work>
-python tools/finalize.py works/<work>
-```
-
-Chapter headings containing a school year (`一年级`… / `Year N`) define volumes.
-Interludes attach to the following year; a trailing interlude stays with the previous
-year. A work with fewer than two detected years is delivered as a single book.
-
-### 8. Incremental updates
-
-```bash
-python tools/incremental_update.py works/<work> new_source.html --dry-run
-python tools/incremental_update.py works/<work> new_source.html
-```
-
-The update is content-addressed: source chunks are realigned and re-chunked, chunks
-whose hash is unchanged reuse their translation, polish and proofread report, and
-changed chunks are marked pending. The previous `source/`, `work_temp/`, `meta.json`,
-`polished/`, `proofread/` and deliverables are archived under
-`works/<work>/archive/<timestamp>/`.
-
-## HP fanfic profile
-
-The active profile lives in `profiles/hp-fanfic/`: a `manifest.json` plus one Markdown
-rule file per stage (`translation`, `polish`, `proofread`, `prescan_digest`,
-`story_bible`, `book_review`). All model-calling tools compose their prompts from the
-profile, so HP-specific rules are defined once instead of copied into every script.
-
-Resolution order: `MALFOID_PROFILE` → `profile` field in `meta.json` → `hp-fanfic`.
-
-The profile fixes the female-Draco naming contract (德拉科妮娅 / 德拉 / 德拉科妮娅·马尔福,
-pronoun 她, forbidden 达西), HP official terminology policy, canon-divergence handling,
-timeline/age tracking, reveal timing, British school address conventions and spell
-conventions.
-
-## Pipeline v2
-
-v2 keeps the same file-based contract but makes **段** the state unit. A book
-sub-work stores one JSON document per chapter under `source/chapters/`; Markdown
-and HTML are generated delivery layers. Legacy v1 works and tools are untouched.
-
-```text
-works/<series>/books/book-01/
-├── meta.json
-├── source/chapters/ch-01.json      chapter segments (source hash + target)
-├── work_temp/glossary.json         book glossary working copy
-├── translation/
-│   ├── <Title>.md / <Title>.html   v2 delivery
-│   └── review/                     structured review reports + summaries
-└── archive/<timestamp>/            superseded state and delivery artifacts
-```
-
-Stale chapter state is archived under `<book>/archive/<timestamp>/chapters/`, never
-inside the live `source/chapters/` directory. Serialized range markers (``Ch 1-4``,
-``Ch18-19-20``) also record ``covered_chapters`` in the chapter state and meta
-record, so progress statistics and deterministic headings do not need to re-parse
-the title.
-
-### Preview migration
-
-Move the existing two-block preview into segment state:
-
-```bash
-python tools/preview_pipeline.py works/<legacy-work> --chunks 1 2
-python tools/preview_pipeline.py works/<legacy-work> --migrate-only
-```
-
-Legacy translations are reused by source hash (polished before draft); unmatched
-segments are retranslated through the batch protocol and then polished. Preview
-prompts include glossary terms relevant to the batch plus read-only excerpts from
-neighbouring legacy chunks. Output is `translation/preview/book.md` and
-`translation/preview/book.html`, rendered through the bundled web template.
-
-### Review and delivery
-
-```bash
-python tools/review_preview.py works/<legacy-work>/preview_v2
-python tools/review_book_v2.py works/<series>/books/book-01
-python tools/fix_review_issues.py works/<series>/books/book-01
-python tools/book_delivery.py works/<series>/books/book-01
-```
-
-Before a full review after changing the review prompt, effort or profile, run a
-one-block smoke test: `review_book_v2.py <book> --limit-blocks 1`. It writes only
-the first block under `translation/review/smoke/` and exits, so prompt
-regressions cost one block instead of a whole-book rerun and the full review
-reports stay untouched. When `--workers` is omitted, the review runner probes the
-endpoint with `preflight_model.py` and uses the recommended worker count;
-`--no-preflight` forces one worker. The fixer reads confirmed issues from `translation/review/`,
-applies one target per affected segment, and records applied segments in
-`work_temp/fix_review/state.json`; reruns skip already-applied targets and exit
-0 with recorded failures unless `--strict` is passed. Failed targets are written
-to `work_temp/fix_review/manual_queue.json` and `.md` for human triage. The
-fixer validates a corrected target against the source length, not the previous
-target, so a correct repair of an already-broken segment is not rejected.
-`--dry-run` is plan-only: it lists targets that would be fixed, checks saved
-state, and makes no model calls or writes. Before calling the model, the fixer
-compares the current target with the target recorded at review time and skips
-segments that were edited after review, so manual repairs are not overwritten. It only
-auto-fixes omission, addition, mistranslation, semantic reversal, consistency and
-terminology issues at high or medium severity; low-severity advisory checks and
-style suggestions are left for triage and listed separately. A confirmed issue whose review-time target contains a glossary `forbidden_targets` variant is a deterministic terminology violation and is collected even when marked low severity; other low-severity issues remain skipped.
-
-Readability calibration is a read-only pre-delivery experiment: it builds
-reader-facing paragraph windows from the rendered target (single-newline sources
-become paragraph breaks, and `---` is only an optional hard boundary), then runs
-a target-only fluency detection at the requested effort. It writes windows,
-results and a summary under `work_temp/readability/calibration` and never edits
-chapter state. A later delivery pass will use the same windowing contract, but
-only after calibration shows it catches known awkward passages without treating
-every natural-but-imperfect sentence as a defect.
-
-Translation saves chapter state after every completed batch, so an interrupted
-run keeps all finished batches. `--max-seconds N` stops gracefully between
-batches and returns `stopped=true`; rerunning the same command resumes from the
-saved state. Delivery derives chapter headings deterministically from the
-chapter marker (number and range), so model heading drift cannot reach the
-reader-facing Markdown.
-
-Glossary resolution is global → series → book. The global canonical table wins
-on canonical targets unless a series term sets `override_global`; series-only
-terms are added on top. Book-local terms supplement the series master and merge
-back with `sync_glossary.py --merge-back`, which never edits the global table.
-Polish loads the configured skill (`translation-polish-zh`) in `轻改` mode and
-appends the profile's `polish.md` last as a highest-priority override, so skill
-upgrades propagate without project edits while the light-edit boundary stays
-explicit. The polish prompt carries each segment's source alongside its target,
-so the skill can check fidelity as well as translationese; the JSON contract
-still returns one non-empty target per segment. Translation loads the merged global + series + book glossary; polish
-injects the same relevant terms per batch. Review and fix load the same glossary plus
-unambiguous English→Chinese rows from the book and series story bibles; the
-glossary always wins on conflicts. `sync_glossary.py` refreshes a book copy, and
-ingest/prescan also synchronize it. Glossary entries may carry
-`forbidden_targets`, which the delivery verifier scans deterministically, and
-`canonical_forms` for accepted abbreviations or alternate target components.
-A forbidden variant that is a substring of a canonical form is ignored only when
-the target actually contains that canonical form, so `德拉科` does not flag
-`德拉科妮娅` and `索命咒` does not flag `阿瓦达索命咒`, while a bare `德拉科`
-still fails.
-A `forbidden_source_scoped` entry only checks/replaces its forbidden variants in
-segments whose source actually contains the term; common-word variants such as
-`大厅` use this to avoid flagging unrelated prose.
-`align_glossary.py` builds a canonical index from source forms, aliases and target
-components, audits source proper nouns that the glossary does not cover, and
-reports forbidden variants or canonical misses without model calls. A series
-glossary may carry a `coverage_ignore` list for common words or title fragments
-that look like proper nouns; ignored candidates do not enter the coverage gate.
-Series-book delivery enables the coverage gate; legacy flat works keep it off by
-default.
-
-Before translation, `translate_book_v2.py` runs the same coverage audit. For a
-series book with missing candidates it calls `glossary_align_ai.py`: a low-effort
-model classifies each candidate as an alias of an existing term, a new series
-term, a deliberate coverage exception, or unresolved. The model only proposes
-structured decisions; deterministic validation rejects invalid targets, unknown
-terms, duplicate or unresolved candidates. Valid decisions are written to the
-series master and synced to every book; the global table is never modified. If
-coverage remains non-zero, translation refuses to start. Legacy flat works keep
-the warning-only behavior.
-
-`review_preview.py` plans review blocks over the whole preview, maps global review
-indices back to chapter/local positions, records alignment and false-positive
-metrics, and writes a Book 1 GO/NO-GO acceptance record. `review_book_v2.py` is the
-generic whole-book review runner. Both write only under `translation/review/` and
-stay advisory. `book_delivery.py` renders translated segment state to
-`translation/<title>.md` and `translation/<title>.html` through `build_html.py`.
-Before verification it merges book-local glossary terms into the series master and
-synchronizes every book in the series; conflicts with the series/global glossary
-block delivery unless `--allow-glossary-conflicts` is passed. The full Markdown
-and single HTML are always kept. When the Markdown exceeds
-`--split-md-chars` (default 80,000 characters), delivery also writes
-chapter-boundary parts as `translation/<title> - Part N.md`. The default
-`balanced` mode packs chapters into the fewest parts; a book can set
-`"split_mode": "per-chapter"` in `meta.json` (or pass `--split-mode
-per-chapter`) to write one Part per chapter. Parts never split inside a chapter,
-and an oversized chapter raises an error. Use `--no-split-md` to disable
-splitting. Before writing, delivery runs `verify_book.py`: missing
-targets, forbidden names, English residue, glossary variants and (for series
-books) uncovered source proper nouns are errors that block delivery; canonical
-target misses, heading-format issues and translation-coverage suspects (short
-targets, collapsed sentence density, possible missing scene tails) are warnings.
-`--strict-translation-coverage` upgrades those coverage suspects to errors.
-`--allow-coverage-gaps` is only for triage, and `--skip-verify` is only for
-debugging.
-
-The v2 review call injects the active profile's proofread and book-review rules
-(including the female-Draco contract) into every block prompt, so AU changes are
-not "corrected" back to canon. Review covers sentence-level fidelity (omission, addition, mistranslation, semantic reversal, term and spell accuracy) as well as cross-chapter consistency; v2 has no separate per-chunk proofread stage. Evidence verification also receives the canonical glossary, and a candidate whose anchor target exactly hits a glossary `forbidden_targets` variant is confirmed deterministically without a model call; older reports without `category` still take this path. It uses JSON mode and a tolerant parser that
-accepts only boundary-only repairs (fence, missing outer delimiter); structural
-JSON repairs are rejected. A rejected block bisects recursively down to single segments, then
-retries each segment a bounded number of times. Every block writes a recovery
-trace with the raw model response to `work_temp/review_traces/`, and block
-results are cached under `work_temp/review_cache/`. Review defaults to effort
-`none` because low reasoning stalls large review blocks on the local model; the
-per-call timeout is `MALFOID_REVIEW_TIMEOUT` (default 900s). The review call
-budget (`--max-calls`, default 128) bounds total calls per block so recursive
-bisection cannot become an exponential ladder. `--max-review-segments` (default
-40) also caps segments per block, so each review prompt and its JSON output stay
-bounded even when the token budget would pack more paragraphs together.
-
-## Model configuration
+## 10. Model configuration
 
 All model-calling tools resolve the endpoint in this order:
 
-1. `MALFOID_BASE_URL` (+ optional `MALFOID_API_KEY`), any OpenAI-compatible
+1. `MALFOID_BASE_URL` (+ optional `MALFOID_API_KEY`) — any OpenAI-compatible
    chat-completions endpoint;
-2. `MALFOID_MODEL` overrides the model name where a tool accepts `--model`;
+2. `MALFOID_MODEL` — model name override where supported;
 3. fallback: the local pi model registry at `~/.pi/agent/models.json`.
 
-Other environment variables:
+Environment variables:
 
 - `MALFOID_TIMEOUT` — per-call timeout for translation/polish (default 900s);
-- `MALFOID_REVIEW_TIMEOUT` — per-call timeout for review calls (default 900s);
-- `MALFOID_PROFILE` — override the profile id (default `hp-fanfic`).
+- `MALFOID_REVIEW_TIMEOUT` — per-call timeout for review (default 900s);
+- `MALFOID_PROFILE` — profile id override (default `hp-fanfic`).
 
-Run `tools/preflight_model.py` before launching parallel work. It measures one
-concurrent pair against two sequential calls and prints the recommended worker
-count; the local endpoint is usually serial (`workers=1`).
+Effort defaults:
 
-Default reasoning effort is `low` for translation and polish: quality comes first,
-and the local model's reasoning overhead is accepted for book-length work. Prescan
-and review default to `none` because their outputs are structural summaries or
-JSON checks, and low reasoning stalls large blocks on the local model. Post-review
-fixes also default to `low`, where the model has to judge and rewrite a specific
-flagged segment.
+- translation and polish: `low` (quality first; reasoning overhead accepted);
+- review: `none` (low reasoning stalls large blocks);
+- prescan: `none`;
+- post-review fix: `low`;
+- readability calibration/pass: `medium` by default (a reader-facing judgement).
 
-This keeps the pipeline portable while preserving the original local-model workflow.
+Run `tools/preflight_model.py` before parallel work. It measures one concurrent pair
+against two sequential calls and recommends a worker count; the local endpoint is
+usually serial.
 
-## Reasoning budgets and overflow recovery
+## 11. Reasoning budget and overflow recovery
 
-Reasoning tokens count toward `max_tokens`. The model can spend the entire completion
-budget thinking and return empty content (`finish_reason=length`, reasoning tokens at
-the cap). The pipeline treats that as an overflow, not a valid empty translation.
+Reasoning tokens count toward `max_tokens`. The model can spend the whole completion
+budget thinking and return empty content (`finish_reason=length`, reasoning at the cap).
+The pipeline treats that as an overflow, not a valid empty translation.
 
-Recovery ladder, applied automatically:
+Recovery ladder:
 
-1. **Smaller prompt first.** Translation, polish and proofread send only the glossary
-   terms that occur in the current text, not the whole book glossary. This cuts prompt
-   size and unrelated reasoning.
-2. **Split before dropping reasoning.** Translation splits chunks over 6000 characters;
-   polish splits long parts and escalates up to the paragraph count (max 16); proofread
-   starts at split 4 for chunks over 4000 characters and escalates to one paragraph per
-   part; whole-book review escalates splits 1 → 2 → 4 → 8.
-3. **Disable reasoning only at the smallest unit.** When a part is a single paragraph
-   (or small enough), the tool retries with `reasoning_effort=none`. If that still
-   overflows, the tool fails loudly instead of writing an empty artifact.
-4. **Prescan digests split recursively.** A chapter part that overflows is split at
-   paragraph boundaries, each half is digested, and the digests are merged. Style,
-   synopsis and story bible generation retry with reasoning disabled; if still truncated,
-   the prescan raises instead of saving a partial artifact.
-5. **No broken artifacts count as done.** A failed polish removes the bad polished file;
-   `polish_all --recheck` validates existing polished chunks and retries broken ones. A
-   proofread report without a PASS/FAIL conclusion is removed so the chunk is retried.
+1. **Smaller prompt first.** Translation/polish inject only glossary terms relevant to
+   the current batch, not the whole book table.
+2. **Split before dropping reasoning.** Translation splits batches at the token budget;
+   polish retries oversized parts in smaller pieces; review bisects a rejected block
+   down to single segments; prescan recursively splits an overflowing digest.
+3. **Disable reasoning only at the smallest unit.** Small fallback calls may retry with
+   `reasoning_effort=none`. If that still overflows, the tool fails loudly.
+4. **No broken artifacts count as done.** A failed translation/polish segment records a
+   failure instead of writing empty text; prescan raises rather than saving a partial
+   artifact.
 
-For polishing use `minimal`; `medium` or `high` can consume the whole budget. For
-translation and proofreading, `low` is the usual setting. Raise `--max-tokens` only after
-the split ladder, not before it.
+Raise `--max-tokens` only after the split ladder, not before it.
+
+## 12. Source updates and archives
+
+v2 has no separate incremental-update tool. Source updates use a re-ingest:
+
+1. Put the new source files in the download area.
+2. Re-run `ingest_book_v2.py` with the complete source list.
+3. Targets are carried forward by `source_hash` for unchanged segments; changed
+   chapters and stale chapter files are archived under `archive/<timestamp>/`.
+4. Verify chapter numbering before translating. If markers are absent or numbering
+   shifted, restore the affected chapter state from `archive/`.
+
+Old source versions, `meta.json`, and delivery files are archived, never deleted.
+Per-run backups also exist for polish/readability (`archive/repolish-<timestamp>/`,
+`archive/readability-<timestamp>/`) and marker fixes.
+
+## 13. Quick reference
+
+| Stage | Tool | Output |
+|---|---|---|
+| Convert | `ao3_convert.py`, `fic_convert.py`, `pdf_convert.py`, `txt_convert.py`, `epub_convert.py`, `sb_convert.py` | `source/work.md` + `meta.json` |
+| Ingest | `ingest_book_v2.py` | `source/chapters/ch-NN.json` |
+| Prescan | `prescan_book.py` | `work_temp/prescan/`, series `story_bible.md` |
+| Glossary sync | `sync_glossary.py` | book copies; `--merge-back` series master |
+| Glossary audit | `align_glossary.py` | coverage/variant report |
+| Glossary AI align | `glossary_align_ai.py` | validated series terms |
+| Translate + polish | `translate_book_v2.py` | segment `target` fields |
+| Repolish | `repolish_book_v2.py` | rewritten targets with backup |
+| Review | `review_book_v2.py` | `translation/review/` |
+| Fix | `fix_review_issues.py` | corrected targets + manual queue |
+| Fluency calibrate | `readability_calibrate.py` | `work_temp/readability/calibration/` |
+| Fluency edit | `readability_pass.py` | `work_temp/readability/pass/ch-NN/` |
+| Verify | `verify_book.py` | machine-readable report |
+| Deliver | `book_delivery.py` | Markdown + HTML (+ parts) |
+
+## 14. Profile
+
+The active profile lives in `profiles/hp-fanfic/`: a `manifest.json` plus one Markdown
+rule file per stage (`translation`, `polish`, `proofread`, `prescan_digest`,
+`story_bible`, `book_review`). All model-calling tools compose prompts from the profile,
+so HP-specific rules are defined once.
+
+Resolution order: `MALFOID_PROFILE` → `profile` in `meta.json` → `hp-fanfic`.
+
+The profile fixes the female-Draco naming contract (德拉科妮娅 / 德拉 / 德拉科妮娅·马尔福,
+pronoun 她, forbidden 达西), HP official terminology policy, canon-divergence handling,
+timeline/age tracking, reveal timing, British school address conventions, and spell
+conventions.
