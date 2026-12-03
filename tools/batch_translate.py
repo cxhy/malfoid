@@ -19,6 +19,7 @@ from token_budget import estimate_tokens
 
 DEFAULT_BATCH_BUDGET = 2000
 MAX_PROTOCOL_RETRIES = 2
+_INDEX_MARKER = re.compile(r"^\s*\[\d+\]\s*")
 
 
 class ProtocolError(ValueError):
@@ -214,7 +215,7 @@ def extract_targets(text: Any, expected: int) -> list[str]:
         target = item.get("target") if isinstance(item, dict) else item
         if not isinstance(target, str) or not target.strip():
             raise ProtocolError(f"target {position} is empty or not a string")
-        cleaned.append(target.strip())
+        cleaned.append(_INDEX_MARKER.sub("", target.strip(), count=1).strip())
     return cleaned
 
 

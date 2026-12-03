@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 import segment_state
 import translation_coverage
 
@@ -108,3 +109,41 @@ def test_scene_tail_sentence_collapse_is_a_warning(tmp_path: Path) -> None:
     assert any(
         item["kind"] == "possible_missing_scene_tail" for item in report["warnings"]
     )
+
+
+def test_coverage_report_can_limit_to_selected_chapters(tmp_path: Path) -> None:
+    book = _book(tmp_path, [_segment(1, "One sentence.", "一句。")])
+    second = {
+        "chapter": 2,
+        "title": "Chapter 2",
+        "heading_level": 1,
+        "segments": [
+            {
+                "index": 0,
+                "kind": "heading",
+                "source": "Chapter 2",
+                "source_hash": segment_state.source_hash("Chapter 2"),
+                "target": "第二章",
+            },
+            _segment(1, "A" * 400, "甲" * 200),
+            _segment(2, "B" * 400, "乙" * 50),
+        ],
+    }
+    segment_state.save_chapter(segment_state.chapter_path(book, 2), second)
+
+    full = translation_coverage.coverage_report(book)
+    selected = translation_coverage.coverage_report(book, chapters=[1])
+
+    assert full["errors"]
+    assert selected["errors"] == []
+    assert len(selected["chapters"]) == 1
+
+
+def test_coverage_report_rejects_unknown_chapter_selection(tmp_path: Path) -> None:
+    book = _book(tmp_path, [_segment(1, "One sentence.", "一句。")])
+    with pytest.raises(ValueError):
+        translation_coverage.coverage_report(book, chapters=[99])
+    with pytest.raises(ValueError):
+        translation_coverage.coverage_report(book, chapters=[1, 99])
+    with pytest.raises(ValueError):
+        translation_coverage.coverage_report(book, chapters=[])

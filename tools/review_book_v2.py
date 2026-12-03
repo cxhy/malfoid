@@ -172,6 +172,50 @@ def verify_and_arbitrate(
     }
 
 
+def select_chapters(
+    chapters: list[dict[str, Any]], wanted: list[int | float] | None
+) -> list[dict[str, Any]]:
+    """Filter loaded chapters by the requested chapter numbers."""
+    if wanted is None:
+        return chapters
+    wanted_numbers = sorted({segment_state.chapter_number(value) for value in wanted})
+    if not wanted_numbers:
+        raise ValueError("chapter selection is empty")
+    available = {
+        segment_state.chapter_number(chapter.get("chapter")) for chapter in chapters
+    }
+    missing = [value for value in wanted_numbers if value not in available]
+    if missing:
+        raise ValueError(f"chapter state not found: {missing}")
+    return [
+        chapter
+        for chapter in chapters
+        if segment_state.chapter_number(chapter.get("chapter")) in wanted_numbers
+    ]
+
+
+def chapter_report_dir(book_dir: Path, chapters: list[int | float]) -> Path:
+    """Return the per-chapter review report directory for a selection."""
+    labels = [
+        f"ch-{segment_state.chapter_slug(value)}" for value in chapters
+    ]
+    return Path(book_dir) / "translation" / "review" / "-".join(labels)
+
+
+def default_report_dir(
+    book_dir: Path,
+    chapters: list[int | float] | None,
+    limit_blocks: int | None,
+) -> Path | None:
+    """Choose the default report directory without overwriting full reviews."""
+    if chapters:
+        path = chapter_report_dir(book_dir, chapters)
+        return path / "smoke" if limit_blocks else path
+    if limit_blocks:
+        return Path(book_dir) / "translation" / "review" / "smoke"
+    return None
+
+
 def review_book(
     book_dir: Path,
     client: Any,
@@ -187,10 +231,11 @@ def review_book(
     cache_dir: Path | None = None,
     trace_dir: Path | None = None,
     report_dir: Path | None = None,
+    chapters: list[int | float] | None = None,
 ) -> dict[str, Any]:
-    """Review a whole book with one global block plan and write reports."""
+    """Review a book or selected chapters with one block plan and write reports."""
     book = Path(book_dir)
-    chapters = load_chapters(book)
+    chapters = select_chapters(load_chapters(book), chapters)
     if not chapters:
         raise ValueError(f"book has no chapter state: {book}")
     segments, global_map = flatten_segments(chapters)
@@ -240,6 +285,7 @@ def review_book(
     return {
         "book_dir": str(book),
         "advisory": True,
+        "chapters": [chapter.get("chapter") for chapter in chapters],
         "segments": segments,
         "blocks": blocks,
         "reviews": local_reviews,
@@ -319,6 +365,11 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("book_dir", type=Path, help="book sub-work directory")
     parser.add_argument(
+        "--chapters",
+        default=None,
+        help="comma-separated chapter numbers to review (default: all)",
+    )
+    parser.add_argument(
         "--model",
         default=os.environ.get("MALFOID_MODEL", "DeepSeek-V4.1-Flash-1017-TensorFold-Zig"),
     )
@@ -352,14 +403,23 @@ def main(argv: list[str] | None = None) -> None:
     )
     parser.add_argument("--no-cache", action="store_true")
     args = parser.parse_args(argv)
+    chapters = None
+    if args.chapters is not None:
+        chapters = [
+            segment_state.chapter_number(value.strip())
+            for value in args.chapters.split(",")
+            if value.strip()
+        ]
+        if not chapters:
+            parser.error("--chapters requires at least one chapter number")
 
     cache_dir = None
     if not args.no_cache:
         cache_dir = args.cache_dir or args.book_dir / "work_temp" / "review_cache"
     trace_dir = args.trace_dir or args.book_dir / "work_temp" / "review_traces"
     report_dir = args.report_dir
-    if report_dir is None and args.limit_blocks:
-        report_dir = args.book_dir / "translation" / "review" / "smoke"
+    if report_dir is None:
+        report_dir = default_report_dir(args.book_dir, chapters, args.limit_blocks)
     workers = args.workers
     if workers is None:
         workers = 1
@@ -374,20 +434,24 @@ def main(argv: list[str] | None = None) -> None:
         args.max_tokens,
         usage_log=args.book_dir / "work_temp" / "usage.jsonl",
     )
-    result = review_book(
-        args.book_dir,
-        client,
-        budget=args.budget,
-        workers=workers,
-        max_bisect_depth=args.max_bisect_depth,
-        max_segment_retries=args.max_segment_retries,
-        max_calls=args.max_calls,
-        limit_blocks=args.limit_blocks,
-        max_segments=args.max_review_segments,
-        cache_dir=cache_dir,
-        trace_dir=trace_dir,
-        report_dir=report_dir,
-    )
+    try:
+        result = review_book(
+            args.book_dir,
+            client,
+            budget=args.budget,
+            workers=workers,
+            max_bisect_depth=args.max_bisect_depth,
+            max_segment_retries=args.max_segment_retries,
+            max_calls=args.max_calls,
+            limit_blocks=args.limit_blocks,
+            max_segments=args.max_review_segments,
+            cache_dir=cache_dir,
+            trace_dir=trace_dir,
+            report_dir=report_dir,
+            chapters=chapters,
+        )
+    except ValueError as exc:
+        parser.error(str(exc))
     print(
         json.dumps(
             {

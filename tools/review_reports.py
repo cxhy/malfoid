@@ -569,8 +569,9 @@ def write_review_reports(
     ``evidence_result`` is the structured result from the review evidence layer,
     including verification candidates and arbitration conflicts. Only records
     belonging to each block are included in that block's report. The returned
-    summary is also written to ``translation/review/summary.json`` and
-    ``translation/review/summary.md``.
+    summary is also written to ``summary.json`` and ``summary.md`` under
+    ``report_dir``; when ``report_dir`` is omitted, that is
+    ``translation/review``.
     """
     reports: list[dict[str, Any]] = []
     for block_index, review in enumerate(reviews):

@@ -34,22 +34,10 @@ class TimeBudgetExceeded(RuntimeError):
     pass
 
 
-def _chapter_paths(book_dir: Path, chapters: list[int | float] | None) -> list[Path]:
-    paths = sorted(
-        (book_dir / "source" / segment_state.CHAPTERS_DIR).glob("ch-*.json"),
-        key=lambda path: segment_state.chapter_number(
-            segment_state.load_chapter(path).get("chapter") or 0
-        ),
-    )
-    if chapters is None:
-        return paths
-    wanted = {segment_state.chapter_number(number) for number in chapters}
-    selected = []
-    for path in paths:
-        chapter = segment_state.load_chapter(path)
-        if segment_state.chapter_number(chapter.get("chapter") or 0) in wanted:
-            selected.append(path)
-    return selected
+def _chapter_paths(
+    book_dir: Path, chapters: list[int | float] | None
+) -> list[Path]:
+    return segment_state.resolve_chapter_paths(book_dir, chapters)
 
 
 def _polishable(chapter: dict[str, Any]) -> list[dict[str, Any]]:
@@ -189,7 +177,7 @@ def repolish_book(
     }
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("book_dir", type=Path)
     ap.add_argument(
@@ -203,18 +191,24 @@ def main() -> None:
     ap.add_argument("--chapters", default=None)
     ap.add_argument("--max-seconds", type=float, default=0)
     ap.add_argument("--dry-run", action="store_true")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
     chapters = None
-    if args.chapters:
+    if args.chapters is not None:
         chapters = [
             segment_state.chapter_number(value.strip())
             for value in args.chapters.split(",")
             if value.strip()
         ]
+        if not chapters:
+            ap.error("--chapters requires at least one chapter number")
 
     if not args.book_dir.is_dir():
         raise SystemExit(f"book dir not found: {args.book_dir}")
+    try:
+        segment_state.resolve_chapter_paths(args.book_dir, chapters)
+    except ValueError as exc:
+        ap.error(str(exc))
 
     client = None
     if not args.dry_run:

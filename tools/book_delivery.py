@@ -41,6 +41,25 @@ class DeliveryResult:
     verification: dict[str, Any] | None = None
 
 
+@dataclass(frozen=True)
+class ChapterDelivery:
+    """Markdown and HTML paths for one chapter-level delivery."""
+
+    chapter: int | float
+    markdown: Path
+    html: Path
+
+
+@dataclass(frozen=True)
+class ChapterDeliveryResult:
+    """Paths written by one chapter-level delivery run."""
+
+    title: str
+    chapters: list[ChapterDelivery]
+    glossary_merge: dict[str, Any] | None = None
+    verification: dict[str, Any] | None = None
+
+
 def _read_meta(book_dir: Path) -> dict[str, Any]:
     path = Path(book_dir) / "meta.json"
     if not path.is_file():
@@ -118,6 +137,34 @@ def delivery_paths(book_dir: Path, title: str) -> tuple[Path, Path]:
     output_dir = Path(book_dir) / "translation"
     name = safe_title(title)
     return output_dir / f"{name}.md", output_dir / f"{name}.html"
+
+
+def chapter_delivery_paths(
+    book_dir: Path, title: str, chapter: int | float
+) -> tuple[Path, Path]:
+    """Return the Markdown and HTML delivery paths for one chapter."""
+    output_dir = Path(book_dir) / "translation"
+    name = safe_title(title)
+    label = segment_state.chapter_slug(chapter)
+    return (
+        output_dir / f"{name} - Ch {label}.md",
+        output_dir / f"{name} - Ch {label}.html",
+    )
+
+
+def _chapter_numbers(book_dir: Path, chapters: list[int | float]) -> list[int | float]:
+    """Validate selected chapter numbers and return them in numeric order."""
+    if not chapters:
+        raise ValueError("at least one chapter is required")
+    available = {
+        segment_state.chapter_number(path.stem.split("-")[-1])
+        for path in (Path(book_dir) / "source" / segment_state.CHAPTERS_DIR).glob("ch-*.json")
+    }
+    wanted = sorted({segment_state.chapter_number(value) for value in chapters})
+    missing = [value for value in wanted if value not in available]
+    if missing:
+        raise ValueError(f"chapter state not found: {missing}")
+    return wanted
 
 
 def render_markdown(book_dir: Path) -> str:
@@ -232,6 +279,72 @@ def _meta_split_mode(book_dir: Path) -> str:
     return "balanced"
 
 
+def write_chapter_delivery(
+    book_dir: Path,
+    *,
+    chapters: list[int | float],
+    title: str | None = None,
+    author: str | None = None,
+    verify: bool = True,
+    merge_glossary: bool = True,
+    strict_glossary: bool = True,
+    strict_coverage: bool | None = None,
+    min_coverage_count: int = 3,
+    strict_translation_coverage: bool = False,
+) -> ChapterDeliveryResult:
+    """Render selected chapters as separate Markdown and HTML files.
+
+    Each selected chapter becomes ``<title> - Ch NN.md`` plus a matching HTML
+    file. The full-book Markdown and HTML are not written, so a partially
+    translated book never looks like a finished book. Verification and glossary
+    checks cover only the selected chapters.
+    """
+    book = Path(book_dir)
+    numbers = _chapter_numbers(book, chapters)
+    glossary_merge = None
+    if merge_glossary:
+        glossary_merge = _merge_glossary(book)
+        conflicts = (glossary_merge or {}).get("merge", {}).get("conflicts") or []
+        if conflicts and strict_glossary:
+            raise GlossaryConflictError(glossary_merge)
+    verification = None
+    if verify:
+        if strict_coverage is None:
+            strict_coverage = book_state.is_series_root(book.parent.parent)
+        report = verify_book.verify_book(
+            book,
+            chapters=numbers,
+            strict_coverage=strict_coverage,
+            min_coverage_count=min_coverage_count,
+            strict_translation_coverage=strict_translation_coverage,
+        )
+        verification = report
+        if not report["ok"]:
+            raise verify_book.DeliveryVerificationError(report)
+    meta = _read_meta(book)
+    resolved_title = title or str(meta.get("title") or book.name)
+    resolved_author = author if author is not None else str(meta.get("author") or "")
+    _ensure_meta(book, resolved_title, resolved_author)
+
+    deliveries: list[ChapterDelivery] = []
+    for number in numbers:
+        markdown_path, html_path = chapter_delivery_paths(book, resolved_title, number)
+        markdown_path.parent.mkdir(parents=True, exist_ok=True)
+        markdown = segment_state.render_book(book, translated=True, chapters=[number])
+        markdown_path.write_text(markdown, encoding="utf-8")
+        chapter_title = f"{resolved_title} - Ch {segment_state.chapter_slug(number)}"
+        build_html.build_from(book, markdown_path, html_path, chapter_title)
+        deliveries.append(
+            ChapterDelivery(chapter=number, markdown=markdown_path, html=html_path)
+        )
+    return ChapterDeliveryResult(
+        title=resolved_title,
+        chapters=deliveries,
+        glossary_merge=glossary_merge,
+        verification=verification,
+    )
+
+
 def write_delivery(
     book_dir: Path,
     *,
@@ -318,6 +431,11 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("book_dir", type=Path)
     parser.add_argument("--title")
     parser.add_argument("--author")
+    parser.add_argument(
+        "--chapters",
+        default=None,
+        help="comma-separated chapter numbers to deliver as separate files (default: whole book)",
+    )
     parser.add_argument("--split-md-chars", type=int, default=80000)
     parser.add_argument(
         "--split-mode",
@@ -354,6 +472,47 @@ def main(argv: list[str] | None = None) -> None:
         help="minimum source occurrences for a coverage error (default: 3)",
     )
     args = parser.parse_args(argv)
+    chapters = None
+    if args.chapters is not None:
+        chapters = [
+            segment_state.chapter_number(value.strip())
+            for value in args.chapters.split(",")
+            if value.strip()
+        ]
+        if not chapters:
+            parser.error("--chapters requires at least one chapter number")
+    if chapters:
+        try:
+            chapter_result = write_chapter_delivery(
+                args.book_dir,
+                chapters=chapters,
+                title=args.title,
+                author=args.author,
+                verify=not args.skip_verify,
+                merge_glossary=not args.skip_glossary_merge,
+                strict_glossary=not args.allow_glossary_conflicts,
+                strict_coverage=False if args.allow_coverage_gaps else None,
+                min_coverage_count=args.coverage_min_count,
+                strict_translation_coverage=args.strict_translation_coverage,
+            )
+        except GlossaryConflictError as exc:
+            print(json.dumps(exc.merge, ensure_ascii=False, indent=2))
+            raise SystemExit(1)
+        except verify_book.DeliveryVerificationError as exc:
+            print(json.dumps(exc.report, ensure_ascii=False, indent=2))
+            raise SystemExit(1)
+        except ValueError as exc:
+            parser.error(str(exc))
+        if chapter_result.glossary_merge is not None:
+            print(
+                "glossary merge: "
+                + json.dumps(chapter_result.glossary_merge, ensure_ascii=False)
+            )
+        for item in chapter_result.chapters:
+            print(f"markdown: {item.markdown}")
+            print(f"html: {item.html}")
+        return
+
     split_chars = None if args.no_split_md else args.split_md_chars
     try:
         result = write_delivery(

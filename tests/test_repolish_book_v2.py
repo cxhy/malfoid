@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 import book_state
+import pytest
 import repolish_book_v2
 import segment_state
 
@@ -120,3 +121,40 @@ def test_repolish_dry_run_skips_separator(tmp_path: Path) -> None:
     segment_state.save_chapter(path, chapter)
     summary = repolish_book_v2.repolish_book(book, FakeClient([]), dry_run=True)
     assert summary["segments"] == 2
+
+
+def test_repolish_chapter_paths_reject_unknown_or_empty_selection(tmp_path: Path) -> None:
+    book = _book(tmp_path)
+    assert [path.name for path in repolish_book_v2._chapter_paths(book, None)] == [
+        "ch-01.json"
+    ]
+    with pytest.raises(ValueError):
+        repolish_book_v2._chapter_paths(book, [99])
+    with pytest.raises(ValueError):
+        repolish_book_v2._chapter_paths(book, [])
+
+
+def test_repolish_main_rejects_bad_chapter_selection_without_writing(
+    tmp_path: Path,
+) -> None:
+    book = _book(tmp_path)
+    before = (book / "source" / "chapters" / "ch-01.json").read_bytes()
+    for chapters in ("99", ""):
+        with pytest.raises(SystemExit):
+            repolish_book_v2.main([str(book), "--chapters", chapters, "--dry-run"])
+    assert (book / "source" / "chapters" / "ch-01.json").read_bytes() == before
+    assert not (book / "archive").exists()
+
+
+def test_repolish_book_rejects_bad_chapter_selection_before_model_calls(
+    tmp_path: Path,
+) -> None:
+    book = _book(tmp_path)
+    client = FakeClient([])
+    for chapters in ([99], []):
+        with pytest.raises(ValueError):
+            repolish_book_v2.repolish_book(
+                book, client, chapters=chapters, dry_run=True
+            )
+    assert client.prompts == []
+    assert not (book / "archive").exists()

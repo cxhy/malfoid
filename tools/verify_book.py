@@ -36,17 +36,29 @@ class DeliveryVerificationError(RuntimeError):
         super().__init__(f"delivery verification failed: {len(report.get('errors') or [])} error(s)")
 
 
-def _chapters(book_dir: Path) -> list[dict[str, Any]]:
+def _chapters(
+    book_dir: Path, chapters: list[int | float] | None = None
+) -> list[dict[str, Any]]:
     chapters_dir = Path(book_dir) / "source" / segment_state.CHAPTERS_DIR
 
     def sort_key(path: Path) -> float:
         match = re.search(r"(\d+(?:\.\d+)?)$", path.stem)
         return float(match.group(1)) if match else 0.0
 
-    return [
-        segment_state.load_chapter(path)
-        for path in sorted(chapters_dir.glob("ch-*.json"), key=sort_key)
-    ]
+    paths = sorted(chapters_dir.glob("ch-*.json"), key=sort_key)
+    if chapters is not None:
+        wanted = sorted({segment_state.chapter_number(value) for value in chapters})
+        if not wanted:
+            raise ValueError("chapter selection is empty")
+        by_number = {
+            segment_state.chapter_number(path.stem.split("-")[-1]): path
+            for path in paths
+        }
+        missing = [value for value in wanted if value not in by_number]
+        if missing:
+            raise ValueError(f"chapter state not found: {missing}")
+        paths = [by_number[value] for value in wanted]
+    return [segment_state.load_chapter(path) for path in paths]
 
 
 def _segment_text(chapters: list[dict[str, Any]]) -> str:
@@ -60,12 +72,15 @@ def _segment_text(chapters: list[dict[str, Any]]) -> str:
 def verify_book(
     book_dir: Path,
     *,
+    chapters: list[int | float] | None = None,
     strict_coverage: bool = False,
     min_coverage_count: int = 2,
     strict_translation_coverage: bool = False,
 ) -> dict[str, Any]:
     """Run deterministic checks and return a machine-readable report.
 
+    ``chapters`` limits all checks to selected chapter numbers, so a finished
+    chapter can be delivered before the rest of the book is translated.
     ``strict_coverage`` turns uncovered source proper nouns into errors. The
     default is false so legacy works and test fixtures without a glossary still
     pass; delivery enables it for series books. ``strict_translation_coverage``
@@ -73,7 +88,8 @@ def verify_book(
     scene tails) into errors; by default they are warnings.
     """
     book = Path(book_dir)
-    chapters = _chapters(book)
+    requested_chapters = chapters
+    chapters = _chapters(book, requested_chapters)
     errors: list[dict[str, Any]] = []
     warnings: list[dict[str, Any]] = []
     blob = _segment_text(chapters)
@@ -133,6 +149,25 @@ def verify_book(
     if missing:
         errors.append({"kind": "missing_targets", "count": len(missing), "items": missing[:20]})
 
+    paragraph_issues: list[dict[str, Any]] = []
+    paragraph_repairs: list[dict[str, Any]] = []
+    for chapter in chapters:
+        for issue in segment_state.paragraph_structure_issues(chapter):
+            item = {"chapter": chapter.get("chapter"), **issue}
+            if issue.get("repairable"):
+                paragraph_repairs.append({"kind": "paragraph_structure_repaired", **item})
+            else:
+                paragraph_issues.append({"kind": "paragraph_structure", **item})
+    warnings.extend(paragraph_repairs)
+    if paragraph_issues:
+        errors.append(
+            {
+                "kind": "paragraph_structure",
+                "count": len(paragraph_issues),
+                "items": paragraph_issues[:20],
+            }
+        )
+
     forbidden = profile_rules.forbidden_names(work_dir=book)
     for name in forbidden:
         if name and name in blob:
@@ -157,7 +192,9 @@ def verify_book(
             {"kind": "glossary_coverage", **item} for item in coverage["missing"]
         )
 
-    translation = translation_coverage.coverage_report(book)
+    translation = translation_coverage.coverage_report(
+        book, chapters=requested_chapters
+    )
     errors.extend(translation["errors"])
     warnings.extend(translation["warnings"])
     if strict_translation_coverage:
@@ -179,6 +216,8 @@ def verify_book(
             "chapters": len(chapters),
             "headings": heading_count,
             "missing": len(missing),
+            "paragraph_mismatches": len(paragraph_issues),
+            "paragraph_repairs": len(paragraph_repairs),
             "english_words": len(english),
             "variant_errors": len(alignment["errors"]),
             "canonical_missing": len(alignment["warnings"]),
@@ -192,6 +231,11 @@ def verify_book(
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("book_dir", type=Path)
+    parser.add_argument(
+        "--chapters",
+        default=None,
+        help="comma-separated chapter numbers to verify (default: all)",
+    )
     parser.add_argument("--json", action="store_true", help="print the full report")
     parser.add_argument(
         "--strict-coverage",
@@ -210,12 +254,25 @@ def main(argv: list[str] | None = None) -> None:
         help="treat short targets, fewer sentences and possible missing scene tails as errors",
     )
     args = parser.parse_args(argv)
-    report = verify_book(
-        args.book_dir,
-        strict_coverage=args.strict_coverage,
-        min_coverage_count=args.coverage_min_count,
-        strict_translation_coverage=args.strict_translation_coverage,
-    )
+    chapters = None
+    if args.chapters is not None:
+        chapters = [
+            segment_state.chapter_number(value.strip())
+            for value in args.chapters.split(",")
+            if value.strip()
+        ]
+        if not chapters:
+            parser.error("--chapters requires at least one chapter number")
+    try:
+        report = verify_book(
+            args.book_dir,
+            chapters=chapters,
+            strict_coverage=args.strict_coverage,
+            min_coverage_count=args.coverage_min_count,
+            strict_translation_coverage=args.strict_translation_coverage,
+        )
+    except ValueError as exc:
+        parser.error(str(exc))
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2))
     else:

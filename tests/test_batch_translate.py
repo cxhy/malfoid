@@ -47,6 +47,11 @@ class ObjectClient:
         return self.response
 
 
+def test_extract_targets_strips_echoed_segment_marker() -> None:
+    payload = _payload("[2] 译文甲", "[3] 译文乙")
+    assert batch_translate.extract_targets(payload, 2) == ["译文甲", "译文乙"]
+
+
 def _payload(*targets: str, complete: bool = True) -> str:
     return json.dumps({"complete": complete, "targets": list(targets)}, ensure_ascii=False)
 

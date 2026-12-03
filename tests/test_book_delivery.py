@@ -367,3 +367,39 @@ def test_write_delivery_does_not_apply_series_coverage_gate_to_legacy_work(tmp_p
     segment_state.save_chapter(segment_state.chapter_path(book, 1), chapter)
     result = book_delivery.write_delivery(book)
     assert result.markdown.is_file()
+
+
+def test_write_chapter_delivery_writes_only_selected_chapters(tmp_path: Path) -> None:
+    book = _write_book(tmp_path)
+    path = segment_state.chapter_path(book, 2)
+    chapter = segment_state.load_chapter(path)
+    chapter["segments"][1]["target"] = ""
+    segment_state.save_chapter(path, chapter)
+
+    result = book_delivery.write_chapter_delivery(book, chapters=[1])
+
+    assert result.title == "Book One"
+    assert [item.chapter for item in result.chapters] == [1]
+    markdown = book / "translation" / "Book One - Ch 01.md"
+    html = book / "translation" / "Book One - Ch 01.html"
+    assert result.chapters[0].markdown == markdown
+    assert result.chapters[0].html == html
+    assert markdown.is_file()
+    assert html.is_file()
+    text = markdown.read_text(encoding="utf-8")
+    assert "德拉科妮娅等待着。" in text
+    assert "哈利抬起头。" not in text
+    assert not (book / "translation" / "Book One.md").exists()
+    assert not (book / "translation" / "Book One.html").exists()
+
+
+def test_write_chapter_delivery_rejects_unknown_chapters(tmp_path: Path) -> None:
+    book = _write_book(tmp_path)
+    with pytest.raises(ValueError):
+        book_delivery.write_chapter_delivery(book, chapters=[9])
+
+
+def test_book_delivery_main_rejects_an_empty_chapter_selection(tmp_path: Path) -> None:
+    book = _write_book(tmp_path)
+    with pytest.raises(SystemExit):
+        book_delivery.main([str(book), "--chapters", ""])

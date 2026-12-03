@@ -7,6 +7,7 @@ import re
 from pathlib import Path
 
 import book_state
+import pytest
 import segment_state
 import translate_book_v2
 
@@ -158,3 +159,40 @@ def test_translate_book_saves_per_batch_and_stops_on_time_budget(tmp_path: Path)
     assert resumed["translated"] == 2
     chapter2 = segment_state.load_chapter(segment_state.chapter_path(book, 2))
     assert all((segment.get("target") or "").strip() for segment in chapter2["segments"])
+
+
+def test_translate_chapter_paths_reject_unknown_or_empty_selection(tmp_path: Path) -> None:
+    book = _book(tmp_path)
+    assert [path.name for path in translate_book_v2._chapter_paths(book)] == [
+        "ch-01.json",
+        "ch-02.json",
+    ]
+    assert [path.name for path in translate_book_v2._chapter_paths(book, [2])] == [
+        "ch-02.json"
+    ]
+    with pytest.raises(ValueError):
+        translate_book_v2._chapter_paths(book, [99])
+    with pytest.raises(ValueError):
+        translate_book_v2._chapter_paths(book, [])
+
+
+def test_translate_main_rejects_bad_chapter_selection_without_writing(
+    tmp_path: Path,
+) -> None:
+    book = _book(tmp_path)
+    before = (book / "source" / "chapters" / "ch-01.json").read_bytes()
+    for chapters in ("99", ""):
+        with pytest.raises(SystemExit):
+            translate_book_v2.main([str(book), "--chapters", chapters])
+    assert (book / "source" / "chapters" / "ch-01.json").read_bytes() == before
+
+
+def test_translate_book_rejects_bad_chapter_selection_before_model_calls(
+    tmp_path: Path,
+) -> None:
+    book = _book(tmp_path)
+    client = FakeClient()
+    for chapters in ([99], []):
+        with pytest.raises(ValueError):
+            translate_book_v2.translate_book(book, client, chapters=chapters)
+    assert client.calls == []

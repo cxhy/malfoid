@@ -7,6 +7,7 @@ import re
 import threading
 from pathlib import Path
 
+import pytest
 import review_book_v2
 import review_reports
 import segment_state
@@ -206,3 +207,64 @@ def test_review_book_limit_blocks_writes_to_a_separate_report_dir(tmp_path: Path
     assert (report_dir / "summary.json").is_file()
     assert (report_dir / "block-001.json").is_file()
     assert not (book / "translation" / "review" / "summary.json").exists()
+
+
+def test_review_book_can_limit_review_to_selected_chapters(tmp_path: Path) -> None:
+    chapters = [
+        _chapter(1, [_segment(0, "One.", "一。")]),
+        _chapter(2, [_segment(0, "Two.", "二。")]),
+    ]
+    book = _write_book(tmp_path, chapters)
+    report_dir = tmp_path / "review-ch2"
+
+    result = review_book_v2.review_book(
+        book,
+        BookReviewClient(),
+        chapters=[2],
+        report_dir=report_dir,
+    )
+
+    assert result["chapters"] == [2]
+    assert [segment["chapter"] for segment in result["blocks"][0]] == [2]
+    assert len(result["evidence"]["candidates"]) == 1
+    candidate = result["evidence"]["candidates"][0]["candidate"]
+    assert (candidate["chapter"], candidate["segment_index"]) == (2, 0)
+    assert (report_dir / "block-001.json").is_file()
+    assert (report_dir / "summary.json").is_file()
+    assert not (book / "translation" / "review" / "summary.json").exists()
+
+
+def test_chapter_report_dir_names_the_selection(tmp_path: Path) -> None:
+    book = tmp_path / "book"
+    assert (
+        review_book_v2.chapter_report_dir(book, [8])
+        == book / "translation" / "review" / "ch-08"
+    )
+    assert (
+        review_book_v2.chapter_report_dir(book, [8, 9])
+        == book / "translation" / "review" / "ch-08-ch-09"
+    )
+
+
+def test_review_book_rejects_unknown_chapter_selection(tmp_path: Path) -> None:
+    book = _write_book(tmp_path, [_chapter(1, [_segment(0, "One.", "一。")])])
+    with pytest.raises(ValueError):
+        review_book_v2.review_book(book, BookReviewClient(), chapters=[99])
+    with pytest.raises(ValueError):
+        review_book_v2.review_book(book, BookReviewClient(), chapters=[1, 99])
+    with pytest.raises(ValueError):
+        review_book_v2.review_book(book, BookReviewClient(), chapters=[])
+
+
+def test_default_report_dir_keeps_smoke_runs_out_of_full_chapter_reports(
+    tmp_path: Path,
+) -> None:
+    book = tmp_path / "book"
+    full = review_book_v2.default_report_dir(book, [8], None)
+    smoke = review_book_v2.default_report_dir(book, [8], 1)
+    assert full == book / "translation" / "review" / "ch-08"
+    assert smoke == full / "smoke"
+    assert review_book_v2.default_report_dir(book, None, 1) == (
+        book / "translation" / "review" / "smoke"
+    )
+    assert review_book_v2.default_report_dir(book, None, None) is None

@@ -298,3 +298,38 @@ def test_polish_rejects_moved_boundary_quote() -> None:
     results = polish_batch.polish_batch(client, [segment], budget=2000)
     assert results[0]["target"] == "“甲”"
     assert results[0]["attempts"] == 2
+
+
+def test_polish_accepts_preserved_unbalanced_boundary_quote() -> None:
+    segment = _segment(0, "One.", "“甲")
+    client = SequenceClient([_payload("“甲。")])
+    results = polish_batch.polish_batch(client, [segment], budget=2000)
+    assert results[0]["target"] == "“甲。"
+    assert results[0]["error"] is None
+    assert results[0]["attempts"] == 1
+
+
+def test_polish_rejects_changed_unbalanced_boundary_quote() -> None:
+    segment = _segment(0, "One.", "“甲")
+    client = SequenceClient([_payload("“甲”"), _payload("“甲")])
+    results = polish_batch.polish_batch(client, [segment], budget=2000)
+    assert results[0]["target"] == "“甲"
+    assert results[0]["attempts"] == 2
+
+
+def test_polish_accepts_source_balanced_quote_repair() -> None:
+    segment = _segment(0, "One.", "“甲")
+    segment["source"] = "“One.”"
+    client = SequenceClient([_payload("“甲”")])
+    results = polish_batch.polish_batch(client, [segment], budget=2000)
+    assert results[0]["target"] == "“甲”"
+    assert results[0]["error"] is None
+    assert results[0]["attempts"] == 1
+
+
+def test_polish_rejects_closing_source_unbalanced_quote() -> None:
+    segment = _segment(0, "“One", "“甲")
+    client = SequenceClient([_payload("“甲”"), _payload("“甲")])
+    results = polish_batch.polish_batch(client, [segment], budget=2000)
+    assert results[0]["target"] == "“甲"
+    assert results[0]["attempts"] == 2

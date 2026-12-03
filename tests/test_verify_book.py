@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 import segment_state
 import verify_book
 
@@ -144,6 +145,7 @@ def test_verify_book_strict_translation_coverage_turns_warning_into_error(
     segment_state.save_chapter(path, chapter)
     report = verify_book.verify_book(book)
     assert report["ok"] is True
+    assert report["counts"]["paragraph_repairs"] == 1
     assert any(
         item["kind"] == "possible_missing_scene_tail" for item in report["warnings"]
     )
@@ -152,3 +154,207 @@ def test_verify_book_strict_translation_coverage_turns_warning_into_error(
     assert any(
         item["kind"] == "possible_missing_scene_tail" for item in strict["errors"]
     )
+
+
+def test_verify_book_can_limit_checks_to_selected_chapters(tmp_path: Path) -> None:
+    book = _book(tmp_path)
+    second = {
+        "chapter": 2,
+        "title": "Chapter 2",
+        "heading_level": 1,
+        "segments": [
+            _segment(0, "Chapter 2", "第二章", kind="heading"),
+            _segment(1, "Still untranslated.", ""),
+        ],
+    }
+    segment_state.save_chapter(segment_state.chapter_path(book, 2), second)
+
+    full = verify_book.verify_book(book)
+    selected = verify_book.verify_book(book, chapters=[1])
+
+    assert full["ok"] is False
+    assert selected["ok"] is True
+    assert selected["counts"]["chapters"] == 1
+
+
+def test_verify_book_rejects_unknown_chapter_selection(tmp_path: Path) -> None:
+    book = _book(tmp_path)
+    with pytest.raises(ValueError):
+        verify_book.verify_book(book, chapters=[99])
+    with pytest.raises(ValueError):
+        verify_book.verify_book(book, chapters=[1, 99])
+    with pytest.raises(ValueError):
+        verify_book.verify_book(book, chapters=[])
+
+
+def test_verify_book_main_rejects_an_empty_chapter_selection(tmp_path: Path) -> None:
+    book = _book(tmp_path)
+    with pytest.raises(SystemExit):
+        verify_book.main([str(book), "--chapters", ""])
+
+
+def _set_source_and_target(book: Path, source: str, target: str) -> None:
+    path = segment_state.chapter_path(book, 1)
+    chapter = segment_state.load_chapter(path)
+    chapter["segments"][1]["source"] = source
+    chapter["segments"][1]["source_hash"] = segment_state.source_hash(source)
+    chapter["segments"][1]["target"] = target
+    segment_state.save_chapter(path, chapter)
+
+
+def test_verify_book_accepts_matching_single_newline_paragraphs(tmp_path: Path) -> None:
+    book = _book(tmp_path)
+    _set_source_and_target(book, "First line.\nSecond line.", "第一行。\n第二行。")
+    report = verify_book.verify_book(book)
+    assert report["ok"] is True
+    assert report["counts"]["paragraph_mismatches"] == 0
+
+
+def test_verify_book_warns_when_paragraphs_are_repairable(tmp_path: Path) -> None:
+    book = _book(tmp_path)
+    _set_source_and_target(book, "First line.\nSecond line.", "第一行。第二行。")
+    report = verify_book.verify_book(book)
+    assert report["ok"] is True
+    assert report["counts"]["paragraph_repairs"] == 1
+    assert any(
+        item["kind"] == "paragraph_structure_repaired" for item in report["warnings"]
+    )
+
+
+def test_verify_book_accepts_matching_blank_line_paragraphs(tmp_path: Path) -> None:
+    book = _book(tmp_path)
+    _set_source_and_target(
+        book, "First paragraph.\n\nSecond paragraph.", "第一段。\n\n第二段。"
+    )
+    report = verify_book.verify_book(book)
+    assert report["ok"] is True
+
+
+def test_verify_book_warns_when_blank_line_paragraphs_are_repairable(
+    tmp_path: Path,
+) -> None:
+    book = _book(tmp_path)
+    _set_source_and_target(
+        book, "First paragraph.\n\nSecond paragraph.", "第一段。第二段。"
+    )
+    report = verify_book.verify_book(book)
+    assert report["ok"] is True
+    assert report["counts"]["paragraph_repairs"] == 1
+
+
+def test_verify_book_accepts_continuation_parts_with_line_boundary(tmp_path: Path) -> None:
+    book = _book(tmp_path)
+    path = segment_state.chapter_path(book, 1)
+    chapter = segment_state.load_chapter(path)
+    chapter["segments"] = [
+        chapter["segments"][0],
+        {
+            "index": 1,
+            "kind": "text",
+            "source": "First line.\n",
+            "source_hash": segment_state.source_hash("First line.\n"),
+            "target": "第一行。",
+        },
+        {
+            "index": 2,
+            "kind": "text",
+            "source": "Second line.",
+            "source_hash": segment_state.source_hash("Second line."),
+            "target": "第二行。",
+            "cont": True,
+        },
+    ]
+    segment_state.save_chapter(path, chapter)
+    report = verify_book.verify_book(book)
+    assert report["ok"] is True
+
+
+def test_verify_book_checks_paragraphs_around_embedded_separator(tmp_path: Path) -> None:
+    book = _book(tmp_path)
+    source = "First line.\nSecond line.\n---\nThird line.\nFourth line."
+    target = "第一行。\n第二行。\n---\n第三行。\n第四行。"
+    _set_source_and_target(book, source, target)
+    report = verify_book.verify_book(book)
+    assert report["ok"] is True
+    assert report["counts"]["paragraph_mismatches"] == 0
+
+
+def test_verify_book_warns_when_text_before_embedded_separator_is_repairable(
+    tmp_path: Path,
+) -> None:
+    book = _book(tmp_path)
+    source = "First line.\nSecond line.\n---\nThird line.\nFourth line."
+    target = "第一行。第二行。\n---\n第三行。\n第四行。"
+    _set_source_and_target(book, source, target)
+    report = verify_book.verify_book(book)
+    assert report["ok"] is True
+    assert report["counts"]["paragraph_repairs"] == 1
+
+
+def test_verify_book_warns_when_missing_embedded_separator_is_repairable(
+    tmp_path: Path,
+) -> None:
+    book = _book(tmp_path)
+    source = "First line.\nSecond line.\n---\nThird line.\nFourth line."
+    target = "第一行。\n第二行。\n第三行。\n第四行。"
+    _set_source_and_target(book, source, target)
+    report = verify_book.verify_book(book)
+    assert report["ok"] is True
+    assert report["counts"]["paragraph_repairs"] == 1
+
+
+def test_verify_book_warns_when_continuation_merge_around_separator_is_repairable(
+    tmp_path: Path,
+) -> None:
+    book = _book(tmp_path)
+    path = segment_state.chapter_path(book, 1)
+    chapter = segment_state.load_chapter(path)
+    chapter["segments"] = [
+        chapter["segments"][0],
+        {
+            "index": 1,
+            "kind": "text",
+            "source": "First line.\nSecond line.",
+            "source_hash": segment_state.source_hash("First line.\nSecond line."),
+            "target": "第一行。第二行。",
+        },
+        {
+            "index": 2,
+            "kind": "text",
+            "cont": True,
+            "source": "Third line.\n---\nFourth line.",
+            "source_hash": segment_state.source_hash("Third line.\n---\nFourth line."),
+            "target": "第三行。\n---\n第四行。",
+        },
+    ]
+    segment_state.save_chapter(path, chapter)
+    report = verify_book.verify_book(book)
+    assert report["ok"] is True
+    assert report["counts"]["paragraph_repairs"] == 1
+
+
+def test_verify_book_treats_wrapped_source_lines_as_one_paragraph(tmp_path: Path) -> None:
+    book = _book(tmp_path)
+    _set_source_and_target(
+        book,
+        "And the worst part was that the younger version of her was becoming increasingly\ndifficult to distinguish.",
+        "而最糟的是，年轻版的她正变得越来越难分辨。",
+    )
+    report = verify_book.verify_book(book)
+    assert report["ok"] is True
+    assert report["counts"]["paragraph_mismatches"] == 0
+    assert report["counts"]["paragraph_repairs"] == 0
+
+
+def test_verify_book_rejects_paragraph_alignment_with_large_deviation(
+    tmp_path: Path,
+) -> None:
+    book = _book(tmp_path)
+    _set_source_and_target(
+        book,
+        "First.\nSecond.",
+        "甲。乙。丙。丁。戊。己。庚。辛。壬。癸。子。丑。",
+    )
+    report = verify_book.verify_book(book)
+    assert report["ok"] is False
+    assert any(item["kind"] == "paragraph_structure" for item in report["errors"])

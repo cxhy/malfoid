@@ -373,22 +373,585 @@ def logical_blocks(chapter: dict, translated: bool = False) -> list[dict]:
     """Collapse continuation parts into logical blocks (heading or text).
 
     Source mode is the default. ``translated=True`` renders targets instead and
-    falls back to source text for a segment that has no target yet.
+    falls back to source text for a segment that has no target yet. Each block
+    keeps its source text so rendering can preserve source paragraph boundaries.
     """
     blocks: list[dict] = []
     for segment in chapter.get("segments") or []:
         text = _segment_text(segment, translated)
+        source = segment.get("source") or ""
         if segment.get("cont") and blocks and blocks[-1]["kind"] == "text":
+            # A split at a source line boundary must stay a line boundary in the
+            # target even when the model dropped the trailing newline.
+            if blocks[-1]["source"].endswith("\n") and not blocks[-1]["text"].endswith("\n"):
+                blocks[-1]["text"] += "\n"
             blocks[-1]["text"] += text
+            blocks[-1]["source"] += source
         else:
             blocks.append(
                 {
                     "kind": segment.get("kind"),
                     "level": segment.get("level"),
                     "text": text,
+                    "source": source,
                 }
             )
     return blocks
+
+
+def _normalize_translated_line_breaks(source: str, target: str) -> str:
+    """Turn source line breaks into Markdown paragraph breaks when needed.
+
+    Some sources use one newline per paragraph instead of a blank line. In that
+    case a translated target that keeps single newlines would render as one
+    giant Markdown paragraph. When the source has several non-empty lines and no
+    blank-line paragraph breaks, promote single newlines between target lines to
+    blank lines. Sources that already use blank lines are left untouched.
+    """
+    if "\n\n" in source:
+        return target
+    source_lines = [line for line in source.splitlines() if line.strip()]
+    if len(source_lines) < 2:
+        return target
+    lines = target.splitlines()
+    normalized: list[str] = []
+    for index, line in enumerate(lines):
+        normalized.append(line)
+        if not line.strip():
+            continue
+        if index + 1 < len(lines) and lines[index + 1].strip():
+            normalized.append("")
+    return "\n".join(normalized)
+
+
+def _paragraph_blocks(text: str) -> list[str]:
+    return [block for block in re.split(r"\n\s*\n", text) if block.strip()]
+
+
+_SEPARATOR_RE = re.compile(r"^\s*(?:-{3,}|—{2,}|－{2,})\s*$")
+_SOURCE_SENTENCE_END_RE = re.compile(r"""[.!?…。！？]+["'”’)\]]*\s*$""")
+
+
+def _is_separator_block(block: str) -> bool:
+    return bool(_SEPARATOR_RE.match(block))
+
+
+def _ends_sentence(line: str) -> bool:
+    return bool(_SOURCE_SENTENCE_END_RE.search(line.strip()))
+
+
+def _starts_continuation(line: str) -> bool:
+    first = line.lstrip()[:1]
+    return bool(first and first.islower())
+
+
+def _source_units(text: str) -> list[str]:
+    return [text_value for _kind, text_value in _source_units_with_kind(text)]
+
+
+def source_paragraph_count(text: str) -> int:
+    """Count source paragraphs, excluding scene separator lines."""
+    return len([unit for unit in _source_units(text) if not _is_separator_block(unit)])
+
+
+def _target_units(source: str, target: str) -> list[str]:
+    return _paragraph_blocks(_normalize_translated_line_breaks(source, target))
+
+
+def translated_paragraph_count(source: str, target: str) -> int:
+    """Count target paragraphs after delivery normalization, excluding separators."""
+    return len(
+        [unit for unit in _target_units(source, target) if not _is_separator_block(unit)]
+    )
+
+
+def source_separator_count(text: str) -> int:
+    return len([unit for unit in _source_units(text) if _is_separator_block(unit)])
+
+
+def translated_separator_count(source: str, target: str) -> int:
+    return len([unit for unit in _target_units(source, target) if _is_separator_block(unit)])
+
+
+_SOURCE_SENTENCE_RE = re.compile(r"""[.!?]+["'”’)\]]*(?=\s|$)""")
+_TARGET_SENTENCE_RE = re.compile(r"[。！？…]+[”’）]*")
+
+
+def _source_sentence_counts(paragraphs: list[str]) -> list[int]:
+    return [len(_SOURCE_SENTENCE_RE.findall(paragraph)) or 1 for paragraph in paragraphs]
+
+
+def _target_sentence_counts(paragraphs: list[str]) -> list[int]:
+    return [len(_TARGET_SENTENCE_RE.findall(paragraph)) or 1 for paragraph in paragraphs]
+
+
+def _target_sentence_units(text: str) -> list[str]:
+    units: list[str] = []
+    start = 0
+    for match in _TARGET_SENTENCE_RE.finditer(text):
+        end = match.end()
+        units.append(text[start:end])
+        start = end
+    if start < len(text):
+        units.append(text[start:])
+    return units or [text]
+
+
+_PARAGRAPH_CHANGE_PENALTY = 1.5
+_MAX_PARAGRAPH_BLOCK = 6
+_PARAGRAPH_SENTENCE_TOLERANCE = 4
+
+
+def _allocate_sentence_counts(source_counts: list[int], total: int) -> list[int]:
+    count = len(source_counts)
+    if total < count:
+        raise ValueError(f"need at least {count} target sentences, found {total}")
+    source_total = sum(source_counts)
+    allocation = [max(1, round(value * total / source_total)) for value in source_counts]
+    difference = total - sum(allocation)
+    order = sorted(range(count), key=lambda index: allocation[index], reverse=True)
+    index = 0
+    while difference > 0:
+        allocation[order[index % count]] += 1
+        difference -= 1
+        index += 1
+    while difference < 0:
+        candidate = order[index % count]
+        if allocation[candidate] > 1:
+            allocation[candidate] -= 1
+            difference += 1
+        index += 1
+    return allocation
+
+
+def _align_paragraph_blocks(
+    source_paragraphs: list[str], target_paragraphs: list[str]
+) -> list[tuple[int, int, int, int]]:
+    """Align source paragraphs to target paragraphs as contiguous blocks.
+
+    A block may cover one source paragraph and several target paragraphs (merge),
+    or several source paragraphs and one target paragraph (split). Cost uses the
+    block's own sentence totals plus a per-extra-paragraph penalty, so an already
+    matching 1:1 paragraph is not redistributed by a block-wide sentence deficit.
+    """
+    source_counts = _source_sentence_counts(source_paragraphs)
+    target_counts = _target_sentence_counts(target_paragraphs)
+    source_lengths = [len(paragraph) for paragraph in source_paragraphs]
+    target_lengths = [len(paragraph) for paragraph in target_paragraphs]
+    source_total = len(source_counts)
+    target_total = len(target_counts)
+    if source_total == 0 or target_total == 0:
+        raise ValueError("cannot align empty paragraphs")
+    source_prefix = [0]
+    for count in source_counts:
+        source_prefix.append(source_prefix[-1] + count)
+    target_prefix = [0]
+    for count in target_counts:
+        target_prefix.append(target_prefix[-1] + count)
+    source_length_prefix = [0]
+    for length in source_lengths:
+        source_length_prefix.append(source_length_prefix[-1] + length)
+    target_length_prefix = [0]
+    for length in target_lengths:
+        target_length_prefix.append(target_length_prefix[-1] + length)
+    length_scale = (
+        sum(target_lengths) / sum(source_lengths) if sum(source_lengths) else 1.0
+    )
+    infinity = float("inf")
+    cost = [[infinity] * (target_total + 1) for _ in range(source_total + 1)]
+    previous: list[list[tuple[int, int, int, int] | None]] = [
+        [None] * (target_total + 1) for _ in range(source_total + 1)
+    ]
+    cost[0][0] = 0.0
+    for source_end in range(1, source_total + 1):
+        for target_end in range(1, target_total + 1):
+            for source_size in range(1, min(_MAX_PARAGRAPH_BLOCK, source_end) + 1):
+                source_start = source_end - source_size
+                for target_size in range(1, min(_MAX_PARAGRAPH_BLOCK, target_end) + 1):
+                    target_start = target_end - target_size
+                    base = cost[source_start][target_start]
+                    if base == infinity:
+                        continue
+                    source_sentences = source_prefix[source_end] - source_prefix[source_start]
+                    target_sentences = target_prefix[target_end] - target_prefix[target_start]
+                    source_chars = (
+                        source_length_prefix[source_end] - source_length_prefix[source_start]
+                    )
+                    target_chars = (
+                        target_length_prefix[target_end] - target_length_prefix[target_start]
+                    )
+                    if source_size > target_size and target_sentences < source_size:
+                        continue
+                    penalty = (
+                        _PARAGRAPH_CHANGE_PENALTY
+                        * source_sentences
+                        * ((source_size - 1) + (target_size - 1))
+                    )
+                    expected_source_chars = target_chars / length_scale
+                    length_cost = (
+                        (source_chars - expected_source_chars)
+                        / max(20.0, float(source_chars))
+                    ) ** 2 * 20.0
+                    bonus = (
+                        2.0
+                        if source_sentences == target_sentences
+                        and (source_size != 1 or target_size != 1)
+                        else 0.0
+                    )
+                    candidate = (
+                        base
+                        + (source_sentences - target_sentences) ** 2
+                        + length_cost
+                        + penalty
+                        - bonus
+                    )
+                    if candidate < cost[source_end][target_end]:
+                        cost[source_end][target_end] = candidate
+                        previous[source_end][target_end] = (
+                            source_start,
+                            target_start,
+                            source_size,
+                            target_size,
+                        )
+    if cost[source_total][target_total] == infinity:
+        raise ValueError("cannot align source and target paragraphs")
+    blocks: list[tuple[int, int, int, int]] = []
+    source_end = source_total
+    target_end = target_total
+    while source_end or target_end:
+        step = previous[source_end][target_end]
+        if step is None:
+            raise ValueError("cannot reconstruct paragraph alignment")
+        source_start, target_start, source_size, target_size = step
+        blocks.append((source_start, source_end, target_start, target_end))
+        source_end, target_end = source_start, target_start
+    blocks.reverse()
+    return blocks
+
+
+def _source_chunks(
+    units: list[tuple[str, str]],
+) -> tuple[list[list[str]], list[str]]:
+    chunks: list[list[str]] = []
+    separators: list[str] = []
+    current: list[str] = []
+    for kind, text in units:
+        if kind == "separator":
+            chunks.append(current)
+            current = []
+            separators.append(text)
+        else:
+            current.append(text)
+    chunks.append(current)
+    return chunks, separators
+
+
+def _target_chunks(
+    lines: list[str],
+) -> tuple[list[list[str]], list[str]]:
+    chunks: list[list[str]] = []
+    separators: list[str] = []
+    current: list[str] = []
+    for line in lines:
+        value = line.strip()
+        if _is_separator_block(value):
+            chunks.append(current)
+            current = []
+            separators.append(value)
+        else:
+            current.append(value)
+    chunks.append(current)
+    return chunks, separators
+
+
+def _align_chunk_ranges(
+    source_chunks: list[list[str]], target_chunks: list[list[str]]
+) -> list[tuple[int, int, int, int]]:
+    source_total = len(source_chunks)
+    target_total = len(target_chunks)
+    if source_total == target_total:
+        return [(index, index + 1, index, index + 1) for index in range(source_total)]
+    source_sentences = [
+        sum(_source_sentence_counts(chunk)) for chunk in source_chunks
+    ]
+    target_sentences = [
+        sum(_target_sentence_counts(chunk)) for chunk in target_chunks
+    ]
+    source_prefix = [0]
+    for count in source_sentences:
+        source_prefix.append(source_prefix[-1] + count)
+    target_prefix = [0]
+    for count in target_sentences:
+        target_prefix.append(target_prefix[-1] + count)
+    infinity = float("inf")
+    cost = [[infinity] * (target_total + 1) for _ in range(source_total + 1)]
+    previous: list[list[tuple[int, int] | None]] = [
+        [None] * (target_total + 1) for _ in range(source_total + 1)
+    ]
+    cost[0][0] = 0.0
+    max_block = 4
+    for source_end in range(1, source_total + 1):
+        for target_end in range(1, target_total + 1):
+            for source_size in range(1, min(max_block, source_end) + 1):
+                source_start = source_end - source_size
+                for target_size in range(1, min(max_block, target_end) + 1):
+                    target_start = target_end - target_size
+                    base = cost[source_start][target_start]
+                    if base == infinity:
+                        continue
+                    source_count = source_prefix[source_end] - source_prefix[source_start]
+                    target_count = target_prefix[target_end] - target_prefix[target_start]
+                    penalty = 3.0 * ((source_size - 1) + (target_size - 1))
+                    candidate = base + (source_count - target_count) ** 2 + penalty
+                    if candidate < cost[source_end][target_end]:
+                        cost[source_end][target_end] = candidate
+                        previous[source_end][target_end] = (source_start, target_start)
+    if cost[source_total][target_total] == infinity:
+        return [(0, source_total, 0, target_total)]
+    ranges: list[tuple[int, int, int, int]] = []
+    source_end = source_total
+    target_end = target_total
+    while source_end or target_end:
+        step = previous[source_end][target_end]
+        if step is None:
+            return [(0, source_total, 0, target_total)]
+        source_start, target_start = step
+        ranges.append((source_start, source_end, target_start, target_end))
+        source_end, target_end = source_start, target_start
+    ranges.reverse()
+    return ranges
+
+
+def _repair_paragraphs_proportional(
+    source_paragraphs: list[str], target_paragraphs: list[str]
+) -> tuple[list[str], list[dict], bool]:
+    source_counts = _source_sentence_counts(source_paragraphs)
+    target_units: list[str] = []
+    for paragraph in target_paragraphs:
+        target_units.extend(_target_sentence_units(paragraph))
+    allocation = _allocate_sentence_counts(source_counts, len(target_units))
+    repaired: list[str] = []
+    details: list[dict] = []
+    position = 0
+    for index, count in enumerate(allocation):
+        repaired.append("".join(target_units[position:position + count]).strip())
+        details.append(
+            {
+                "source_paragraph": index,
+                "source_sentences": source_counts[index],
+                "target_sentences": count,
+                "expected_sentences": source_counts[index],
+            }
+        )
+        position += count
+    return repaired, details, True
+
+
+def _repair_paragraph_list(
+    source_paragraphs: list[str], target_paragraphs: list[str]
+) -> tuple[list[str], list[dict], bool]:
+    source_counts = _source_sentence_counts(source_paragraphs)
+    target_counts = _target_sentence_counts(target_paragraphs)
+    blocks = _align_paragraph_blocks(source_paragraphs, target_paragraphs)
+    repaired: list[str] = []
+    details: list[dict] = []
+    changed = False
+    for source_start, source_end, target_start, target_end in blocks:
+        source_size = source_end - source_start
+        target_size = target_end - target_start
+        if source_size == target_size:
+            repaired.extend(target_paragraphs[target_start:target_end])
+            for offset in range(source_size):
+                details.append(
+                    {
+                        "source_paragraph": source_start + offset,
+                        "source_sentences": source_counts[source_start + offset],
+                        "target_sentences": target_counts[target_start + offset],
+                        "expected_sentences": source_counts[source_start + offset],
+                    }
+                )
+            continue
+        changed = True
+        target_units: list[str] = []
+        for index in range(target_start, target_end):
+            target_units.extend(_target_sentence_units(target_paragraphs[index]))
+        allocation = _allocate_sentence_counts(
+            source_counts[source_start:source_end], len(target_units)
+        )
+        position = 0
+        for offset, count in enumerate(allocation):
+            repaired.append("".join(target_units[position:position + count]).strip())
+            details.append(
+                {
+                    "source_paragraph": source_start + offset,
+                    "source_sentences": source_counts[source_start + offset],
+                    "target_sentences": count,
+                    "expected_sentences": source_counts[source_start + offset],
+                }
+            )
+            position += count
+    return repaired, details, changed
+
+
+def _repair_block_report(
+    source: str, target: str
+) -> tuple[str, list[dict], bool]:
+    source_units = _source_units_with_kind(source)
+    source_chunks, source_separators = _source_chunks(source_units)
+    target_lines = [line for line in target.splitlines() if line.strip()]
+    target_chunks, target_separators = _target_chunks(target_lines)
+    if not source_chunks or not target_chunks:
+        return target, [], False
+    chunk_ranges = _align_chunk_ranges(source_chunks, target_chunks)
+    chunk_repaired: list[list[str]] = [[] for _ in source_chunks]
+    details: list[dict] = []
+    changed = len(source_separators) != len(target_separators)
+    for source_start, source_end, target_start, target_end in chunk_ranges:
+        if source_start != target_start or source_end != target_end:
+            changed = True
+        source_paragraphs = [
+            paragraph
+            for chunk in source_chunks[source_start:source_end]
+            for paragraph in chunk
+        ]
+        target_paragraphs = [
+            paragraph
+            for chunk in target_chunks[target_start:target_end]
+            for paragraph in chunk
+        ]
+        if not source_paragraphs:
+            continue
+        if not target_paragraphs:
+            raise ValueError("source chunk has no target paragraphs")
+        if abs(len(source_paragraphs) - len(target_paragraphs)) <= 10:
+            repaired, block_details, block_changed = _repair_paragraph_list(
+                source_paragraphs, target_paragraphs
+            )
+        else:
+            repaired, block_details, block_changed = _repair_paragraphs_proportional(
+                source_paragraphs, target_paragraphs
+            )
+        changed = changed or block_changed
+        details.extend(block_details)
+        offset = 0
+        for chunk_index in range(source_start, source_end):
+            chunk_size = len(source_chunks[chunk_index])
+            chunk_repaired[chunk_index] = repaired[offset:offset + chunk_size]
+            offset += chunk_size
+    rebuilt: list[str] = []
+    for chunk_index, paragraphs in enumerate(chunk_repaired):
+        rebuilt.extend(paragraphs)
+        if chunk_index < len(source_separators):
+            rebuilt.append(source_separators[chunk_index])
+    return "\n\n".join(rebuilt), details, changed
+
+
+def repair_block_text(source: str, target: str) -> str:
+    """Rebuild target paragraph/separator boundaries from the source structure.
+
+    Only line breaks and separators are inserted; the target wording is unchanged.
+    Raises ``ValueError`` when the target cannot be aligned to the source.
+    """
+    repaired, _details, _changed = _repair_block_report(source, target)
+    return repaired
+
+
+def _source_units_with_kind(text: str) -> list[tuple[str, str]]:
+    units: list[tuple[str, str]] = []
+    if "\n\n" in text:
+        for block in _paragraph_blocks(text):
+            value = block.strip()
+            units.append(
+                ("separator" if _is_separator_block(value) else "paragraph", value)
+            )
+        return units
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    current = ""
+    for index, value in enumerate(lines):
+        if _is_separator_block(value):
+            if current:
+                units.append(("paragraph", current.strip()))
+                current = ""
+            units.append(("separator", value))
+            continue
+        current = f"{current} {value}".strip() if current else value
+        next_value = lines[index + 1] if index + 1 < len(lines) else ""
+        if (
+            _ends_sentence(value)
+            or not next_value
+            or _is_separator_block(next_value)
+            or not _starts_continuation(next_value)
+        ):
+            units.append(("paragraph", current.strip()))
+            current = ""
+    if current:
+        units.append(("paragraph", current.strip()))
+    return units
+
+
+def paragraph_structure_issues(chapter: dict) -> list[dict]:
+    """Report text blocks whose delivered paragraph boundaries need repair.
+
+    A block is repairable when the source/target paragraph alignment succeeds and
+    each repaired paragraph's sentence count stays close to its source paragraph.
+    A repair that changes boundaries is reported as a warning; an alignment that
+    cannot be repaired is an error.
+    """
+    issues: list[dict] = []
+    for position, block in enumerate(logical_blocks(chapter, translated=True)):
+        if block["kind"] != "text":
+            continue
+        source = block.get("source") or ""
+        target = block.get("text") or ""
+        if not source.strip() or not target.strip():
+            continue
+        expected = source_paragraph_count(source)
+        actual = translated_paragraph_count(source, target)
+        expected_separators = source_separator_count(source)
+        actual_separators = translated_separator_count(source, target)
+        repairable = False
+        repair_error = ""
+        changed = False
+        try:
+            _repaired, details, changed = _repair_block_report(source, target)
+            deviated = [
+                detail
+                for detail in details
+                if abs(detail["target_sentences"] - detail["source_sentences"])
+                > max(
+                    _PARAGRAPH_SENTENCE_TOLERANCE,
+                    round(detail["source_sentences"] * 0.75),
+                )
+            ]
+            if deviated:
+                detail = deviated[0]
+                raise ValueError(
+                    "repaired paragraph sentence distribution is misaligned: "
+                    f"source {detail['source_sentences']}, "
+                    f"target {detail['target_sentences']}"
+                )
+            repairable = True
+        except ValueError as exc:
+            repair_error = str(exc)
+        if (
+            repairable
+            and not changed
+            and expected == actual
+            and expected_separators == actual_separators
+        ):
+            continue
+        issues.append(
+            {
+                "block": position,
+                "source_paragraphs": expected,
+                "target_paragraphs": actual,
+                "source_separators": expected_separators,
+                "target_separators": actual_separators,
+                "repairable": repairable,
+                "repair_error": repair_error,
+            }
+        )
+    return issues
 
 
 _CHAPTER_TITLE_RE = re.compile(
@@ -487,7 +1050,12 @@ def render_markdown(
                 heading_used = True
             parts.append(f"{'#' * level} {text}")
         else:
-            parts.append(block["text"])
+            text = block["text"]
+            if translated and block["kind"] == "text":
+                source = block.get("source") or ""
+                text = repair_block_text(source, text)
+                text = _normalize_translated_line_breaks(source, text)
+            parts.append(text)
     return "\n\n".join(parts)
 
 
@@ -553,15 +1121,53 @@ def _chapter_sort_key(path: Path) -> float:
     return float(m.group(1)) if m else 0.0
 
 
-def render_book(book_dir: Path, translated: bool = False) -> str:
-    """Render a whole book in source mode, or targets with ``translated=True``.
+def resolve_chapter_paths(
+    book_dir: Path, chapters: list[int | float] | None = None
+) -> list[Path]:
+    """Return chapter state paths for a selection, or all when ``chapters`` is None.
 
-    Translated delivery derives chapter headings deterministically from the
-    chapter marker (number and range), so model heading drift cannot reach the
-    reader-facing file. Custom non-marker titles keep their translated heading.
+    An explicitly empty selection and unknown chapter numbers raise ``ValueError``
+    so a typo or empty shell variable cannot silently become "no work" or "whole
+    book". ``chapters=None`` keeps the whole-book behavior.
+    """
+    chapters_dir = Path(book_dir) / "source" / CHAPTERS_DIR
+    paths = sorted(chapters_dir.glob("ch-*.json"), key=_chapter_sort_key)
+    if chapters is None:
+        return paths
+    wanted = sorted({chapter_number(value) for value in chapters})
+    if not wanted:
+        raise ValueError("chapter selection is empty")
+    by_number = {
+        chapter_number(path.stem.split("-")[-1]): path for path in paths
+    }
+    missing = [value for value in wanted if value not in by_number]
+    if missing:
+        raise ValueError(f"chapter state not found: {missing}")
+    return [by_number[value] for value in wanted]
+
+
+def render_book(
+    book_dir: Path,
+    translated: bool = False,
+    chapters: list[int | float] | None = None,
+) -> str:
+    """Render a book in source mode, or targets with ``translated=True``.
+
+    ``chapters`` limits the render to the selected chapter numbers, so callers
+    can deliver one chapter without waiting for the rest of the book. Translated
+    delivery derives chapter headings deterministically from the chapter marker
+    (number and range), so model heading drift cannot reach the reader-facing
+    file. Custom non-marker titles keep their translated heading.
     """
     chapters_dir = book_dir / "source" / CHAPTERS_DIR
     paths = sorted(chapters_dir.glob("ch-*.json"), key=_chapter_sort_key)
+    if chapters is not None:
+        wanted = {chapter_number(value) for value in chapters}
+        paths = [
+            path
+            for path in paths
+            if chapter_number(path.stem.split("-")[-1]) in wanted
+        ]
     chapters = [load_chapter(path) for path in paths]
     parts = []
     for chapter in chapters:

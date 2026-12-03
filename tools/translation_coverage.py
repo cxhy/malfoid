@@ -52,15 +52,30 @@ def _tail_after_last_separator(text: str, positions: list[int]) -> str:
     return text[positions[-1] + 3:].strip()
 
 
-def _chapter_paths(book_dir: Path) -> list[Path]:
+def _chapter_paths(
+    book_dir: Path, chapters: list[int | float] | None = None
+) -> list[Path]:
     def sort_key(path: Path) -> float:
         match = re.search(r"(\d+(?:\.\d+)?)$", path.stem)
         return float(match.group(1)) if match else 0.0
 
-    return sorted(
+    paths = sorted(
         (Path(book_dir) / "source" / segment_state.CHAPTERS_DIR).glob("ch-*.json"),
         key=sort_key,
     )
+    if chapters is not None:
+        wanted = sorted({segment_state.chapter_number(value) for value in chapters})
+        if not wanted:
+            raise ValueError("chapter selection is empty")
+        by_number = {
+            segment_state.chapter_number(path.stem.split("-")[-1]): path
+            for path in paths
+        }
+        missing = [value for value in wanted if value not in by_number]
+        if missing:
+            raise ValueError(f"chapter state not found: {missing}")
+        paths = [by_number[value] for value in wanted]
+    return paths
 
 
 def _issue(
@@ -79,13 +94,16 @@ def _issue(
     }
 
 
-def coverage_report(book_dir: Path) -> dict[str, Any]:
+def coverage_report(
+    book_dir: Path, chapters: list[int | float] | None = None
+) -> dict[str, Any]:
     """Return coverage errors, warnings and per-chapter segment statistics.
 
-    The ratio baseline is the median source/target character ratio of the
-    chapter. A chapter with too few translated text segments cannot establish a
-    stable baseline, so ratio and sentence checks are skipped there; separator
-    checks still run.
+    ``chapters`` limits the report to selected chapter numbers. The ratio
+    baseline is the median source/target character ratio of each chapter. A
+    chapter with too few translated text segments cannot establish a stable
+    baseline, so ratio and sentence checks are skipped there; separator checks
+    still run.
     """
     book = Path(book_dir)
     errors: list[dict[str, Any]] = []
@@ -93,7 +111,7 @@ def coverage_report(book_dir: Path) -> dict[str, Any]:
     chapters_report: list[dict[str, Any]] = []
     segment_count = 0
 
-    for path in _chapter_paths(book):
+    for path in _chapter_paths(book, chapters):
         chapter = segment_state.load_chapter(path)
         chapter_number = chapter.get("chapter")
         candidates = [

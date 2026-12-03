@@ -127,6 +127,32 @@ def test_ai_alignment_adds_alias_to_existing_term(tmp_path: Path) -> None:
     assert "McGongall" in mcgonagall["aliases"]
 
 
+def test_ai_alignment_aliases_to_new_term_in_same_batch(tmp_path: Path) -> None:
+    book = _book(
+        tmp_path,
+        source="Thestrals and Thestral waited.",
+        target="夜骐和夜骐等待着。",
+    )
+    client = DecisionClient(
+        [
+            {
+                "candidate": "Thestrals",
+                "action": "new",
+                "source": "Thestrals",
+                "target": "夜骐",
+                "canonical_forms": ["Thestrals"],
+                "category": "creature",
+            },
+            {"candidate": "Thestral", "action": "alias", "term_id": "Thestrals"},
+        ]
+    )
+    result = glossary_align_ai.align_book(book, client, min_count=1)
+    assert result["coverage_missing"] == 0
+    terms = book_state.load_glossary_terms(book)
+    thestrals = next(term for term in terms if term["id"] == "Thestrals")
+    assert "Thestral" in thestrals["aliases"]
+
+
 def test_ai_alignment_ignores_common_candidate(tmp_path: Path) -> None:
     book = _book(tmp_path, source="Honestly, Zorba waited.", target="说实话，佐巴等待着。")
     client = DecisionClient(
@@ -321,3 +347,51 @@ def test_apply_alias_to_book_only_term(tmp_path: Path) -> None:
     merged = book_state.load_glossary_terms(book)
     merged_term = next(term for term in merged if term["id"] == "Zorba")
     assert "Zorba the Greek" in merged_term["aliases"]
+
+
+def test_ai_alignment_resolves_slug_alias_ids(tmp_path: Path) -> None:
+    book = _book(tmp_path, source="McGongall waited.", target="麦格等待着。")
+    _set_master(book, [_term("McGonagall", "McGonagall", "麦格")])
+    client = DecisionClient(
+        [{"candidate": "McGongall", "action": "alias", "term_id": "mcgonagall"}]
+    )
+    glossary_align_ai.align_book(book, client, min_count=1)
+    terms = book_state.load_glossary_terms(book)
+    mcgonagall = next(term for term in terms if term["id"] == "McGonagall")
+    assert "McGongall" in mcgonagall["aliases"]
+
+
+def test_ai_alignment_resolves_alias_by_canonical_form(tmp_path: Path) -> None:
+    book = _book(tmp_path, source="Perce waited.", target="珀西等待着。")
+    _set_master(book, [_term("Percy Weasley", "Percy Weasley", "珀西·韦斯莱")])
+    client = DecisionClient(
+        [
+            {
+                "candidate": "Perce",
+                "action": "alias",
+                "term_id": "percy-weasley",
+                "canonical_forms": ["Percy Weasley"],
+            }
+        ]
+    )
+    glossary_align_ai.align_book(book, client, min_count=1)
+    terms = book_state.load_glossary_terms(book)
+    percy = next(term for term in terms if term["id"] == "Percy Weasley")
+    assert "Perce" in percy["aliases"]
+
+
+def test_alias_resolution_rejects_ambiguous_normalized_matches() -> None:
+    terms = [
+        _term("A-B", "A-B", "甲"),
+        _term("A B", "A B", "乙"),
+    ]
+    assert glossary_align_ai._resolve_alias_term_id("a-b", {}, terms) is None
+
+
+def test_alias_resolution_rejects_ambiguous_canonical_matches() -> None:
+    terms = [
+        _term("Ollivander", "Ollivander", "奥利凡德"),
+        _term("Garrick Ollivander", "Garrick Ollivander", "加里克·奥利凡德", aliases=["Ollivander"]),
+    ]
+    decision = {"canonical_forms": ["Ollivander"]}
+    assert glossary_align_ai._resolve_alias_term_id("unknown-id", decision, terms) is None

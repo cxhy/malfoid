@@ -116,8 +116,16 @@ def _related_terms(terms: list[dict[str, Any]], candidate: str) -> list[dict[str
     for term in terms:
         forms = [str(term.get("source") or ""), *[str(x) for x in term.get("aliases") or []]]
         forms = [form for form in forms if form]
+        prefix_needle = needle[:4]
         if any(
-            needle in form.casefold() or form.casefold() in needle for form in forms
+            needle in form.casefold()
+            or form.casefold() in needle
+            or (
+                len(prefix_needle) >= 4
+                and len(form) >= 4
+                and form.casefold()[:4] == prefix_needle
+            )
+            for form in forms
         ):
             related.append(
                 {
@@ -197,6 +205,65 @@ def _decisions(
     return decisions
 
 
+def _normalize_term_key(value: str) -> str:
+    """Normalize a term id or name for tolerant alias matching."""
+    return re.sub(r"[^a-z0-9]+", " ", value.casefold()).strip()
+
+
+def _resolve_alias_term_id(
+    term_id: str,
+    decision: dict[str, Any],
+    terms: list[dict[str, Any]],
+) -> str | None:
+    """Resolve a model-supplied alias target to a real term id.
+
+    Models sometimes emit a slug (``millicent-bulstrode``) or a canonical full
+    name instead of the exact term id used by the glossary. Try exact ids,
+    normalized ids/sources/aliases, then the decision's canonical forms. Return
+    ``None`` when nothing matches so validation still fails loudly.
+    """
+    by_id = {str(term.get("id") or ""): term for term in terms}
+    if term_id in by_id:
+        return term_id
+
+    def _matches(predicate) -> list[str]:
+        found: list[str] = []
+        seen: set[str] = set()
+        for term in terms:
+            forms = [
+                str(term.get("id") or ""),
+                str(term.get("source") or ""),
+                *[str(value) for value in term.get("aliases") or []],
+            ]
+            if any(predicate(form) for form in forms if form):
+                term_key = str(term.get("id") or "")
+                if term_key and term_key not in seen:
+                    seen.add(term_key)
+                    found.append(term_key)
+        return found
+
+    wanted = _normalize_term_key(term_id)
+    normalized = _matches(lambda form: _normalize_term_key(form) == wanted)
+    if len(normalized) == 1:
+        return normalized[0]
+    if len(normalized) > 1:
+        return None
+
+    canonical_forms = [
+        str(value).strip()
+        for value in decision.get("canonical_forms") or []
+        if str(value).strip()
+    ]
+    canonical_matches: list[str] = []
+    for canonical in canonical_forms:
+        key = canonical.casefold()
+        canonical_matches.extend(_matches(lambda form: form.casefold() == key))
+    unique = sorted(set(canonical_matches))
+    if len(unique) == 1:
+        return unique[0]
+    return None
+
+
 def _validate(
     book: Path,
     candidates: list[str],
@@ -221,16 +288,21 @@ def _validate(
     new_terms: list[dict[str, Any]] = []
     new_ignores: list[str] = []
     covered = align_glossary._covered_sources(terms) | ignores
-    for key, candidate in expected.items():
+    ordered = sorted(
+        expected.items(),
+        key=lambda item: 0 if str(seen[item[0]].get("action") or "") == "new" else 1,
+    )
+    for key, candidate in ordered:
         decision = seen[key]
         action = str(decision.get("action") or "").strip()
         if action == "alias":
             term_id = str(decision.get("term_id") or "").strip()
-            if term_id not in by_id:
+            resolved = _resolve_alias_term_id(term_id, decision, [*terms, *new_terms])
+            if resolved is None:
                 raise GlossaryAlignmentError(
                     f"alias decision names unknown term id: {term_id!r}"
                 )
-            aliases.append({"term_id": term_id, "candidate": candidate})
+            aliases.append({"term_id": resolved, "candidate": candidate})
             covered.add(candidate.casefold())
         elif action == "new":
             source = str(decision.get("source") or candidate).strip()
@@ -313,6 +385,11 @@ def _apply(
         str(term.get("id") or ""): term
         for term in book_state.load_glossary_terms(book)
     }
+    for term in new_terms:
+        if term["id"] in by_id:
+            raise GlossaryAlignmentError(f"duplicate term id: {term['id']!r}")
+        terms.append(term)
+        by_id[term["id"]] = term
     for item in aliases:
         term = by_id.get(item["term_id"])
         if term is None:
@@ -333,11 +410,6 @@ def _apply(
             names.append(item["candidate"])
         if names:
             term["aliases"] = names
-    for term in new_terms:
-        if term["id"] in by_id:
-            raise GlossaryAlignmentError(f"duplicate term id: {term['id']!r}")
-        terms.append(term)
-        by_id[term["id"]] = term
     existing_ignores = list(data.get("coverage_ignore") or [])
     for candidate in ignores:
         if candidate not in existing_ignores:

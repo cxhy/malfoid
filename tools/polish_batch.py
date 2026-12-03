@@ -49,24 +49,50 @@ def _preserves_paragraph_breaks(original: str, polished: str) -> bool:
     return _paragraph_breaks(original) == _paragraph_breaks(polished)
 
 
-def _preserves_quote_boundaries(original: str, polished: str) -> bool:
-    if polished.count("“") != polished.count("”"):
+def _quote_signature(text: str) -> tuple[int, int, bool, bool]:
+    return (
+        text.count("“"),
+        text.count("”"),
+        text.startswith("“"),
+        text.endswith("”"),
+    )
+
+
+def _preserves_quote_boundaries(
+    original: str, polished: str, source: str | None = None
+) -> bool:
+    """Keep the original quote layout, including segments split mid-dialogue.
+
+    A segment can begin with the closing quote of the previous segment or end
+    with an opening quote whose closing mark lives in the next segment, so the
+    original itself may be unbalanced. Accept a polished signature that matches
+    either the original target or the source: the latter lets polish repair a
+    target that dropped a closing quote the source has, while still rejecting a
+    mid-dialogue segment whose new closing quote the source does not have.
+    """
+    signature = _quote_signature(polished)
+    if signature == _quote_signature(original):
+        return True
+    if not isinstance(source, str) or not source.strip():
         return False
-    if original.startswith("“") != polished.startswith("“"):
-        return False
-    if original.endswith("”") != polished.endswith("”"):
-        return False
-    return True
+    # Repair only a target that is unbalanced while the source is balanced,
+    # so a dropped closing quote can be restored. A mid-dialogue source stays
+    # unbalanced and the candidate must keep that shape.
+    original_balanced = original.count("“") == original.count("”")
+    source_balanced = source.count("“") == source.count("”")
+    return not original_balanced and source_balanced and signature == _quote_signature(source)
 
 
 def _preserves_separators(original: str, polished: str) -> bool:
     return original.count("---") == polished.count("---")
 
 
-def _preserves_structure(original: str, polished: str) -> bool:
+def _preserves_structure(
+    original: str, polished: str, source: str | None = None
+) -> bool:
     return (
         _preserves_paragraph_breaks(original, polished)
-        and _preserves_quote_boundaries(original, polished)
+        and _preserves_quote_boundaries(original, polished, source)
         and _preserves_separators(original, polished)
     )
 
@@ -237,7 +263,7 @@ def _fallback(
                 1,
             )
             targets[0] = _normalize_paragraph_shape(segment.get("target") or "", targets[0])
-            if not _preserves_structure(segment.get("target") or "", targets[0]):
+            if not _preserves_structure(segment.get("target") or "", targets[0], segment.get("source")):
                 raise ValueError("polished target changed segment structure")
         except Exception as exc:
             results.append(
@@ -321,7 +347,7 @@ def polish_batch(
                 target = _normalize_paragraph_shape(segment.get("target") or "", target)
                 normalized.append((segment, target))
             if any(
-                not _preserves_structure(segment.get("target") or "", target)
+                not _preserves_structure(segment.get("target") or "", target, segment.get("source"))
                 for segment, target in normalized
             ):
                 continue

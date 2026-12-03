@@ -45,16 +45,7 @@ def load_glossary_terms(book_dir: Path) -> list[dict[str, Any]]:
 def _chapter_paths(
     book_dir: Path, chapters: list[int | float] | None = None
 ) -> list[Path]:
-    chapters_dir = book_dir / "source" / segment_state.CHAPTERS_DIR
-
-    def number_of(path: Path) -> int | float:
-        return segment_state.chapter_number(path.stem.split("-")[-1])
-
-    paths = sorted(chapters_dir.glob("ch-*.json"), key=number_of)
-    if chapters is not None:
-        wanted = {segment_state.chapter_number(value) for value in chapters}
-        paths = [path for path in paths if number_of(path) in wanted]
-    return paths
+    return segment_state.resolve_chapter_paths(book_dir, chapters)
 
 
 def _pending(segments: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -103,6 +94,7 @@ def translate_book(
     batches. ``max_seconds`` stops between batches and returns ``stopped=True``;
     rerunning the same command continues from the saved state.
     """
+    paths = _chapter_paths(book_dir, chapters)
     terms = load_glossary_terms(book_dir)
     coverage = align_glossary.coverage_report(book_dir, terms, min_count=3)
     alignment: dict[str, Any] | None = None
@@ -125,7 +117,7 @@ def translate_book(
     stopped = False
     started = time.time()
     progress_path = progress_path or book_dir / "work_temp" / "progress.jsonl"
-    for path in _chapter_paths(book_dir, chapters):
+    for path in paths:
         chapter_started = time.time()
         chapter = segment_state.load_chapter(path)
         pending = _pending(chapter.get("segments") or [])
@@ -214,7 +206,7 @@ def translate_book(
     }
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("book_dir", type=Path)
     ap.add_argument(
@@ -248,17 +240,23 @@ def main() -> None:
         default=None,
         help="comma-separated chapter numbers to translate (default: all)",
     )
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
     chapters = None
-    if args.chapters:
+    if args.chapters is not None:
         chapters = [
             segment_state.chapter_number(value.strip())
             for value in args.chapters.split(",")
             if value.strip()
         ]
+        if not chapters:
+            ap.error("--chapters requires at least one chapter number")
 
     if not args.book_dir.is_dir():
         raise SystemExit(f"book dir not found: {args.book_dir}")
+    try:
+        segment_state.resolve_chapter_paths(args.book_dir, chapters)
+    except ValueError as exc:
+        ap.error(str(exc))
     from model_api import make_client
 
     client = make_client(
