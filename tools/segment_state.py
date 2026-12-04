@@ -1364,9 +1364,7 @@ def ingest_sources(
         meta["source_files"] = [str(path) for path in paths]
         meta.setdefault("source_file", str(paths[0]))
         meta["source_complete"] = bool(complete)
-        meta_path.write_text(
-            json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-        )
+        atomic_io.write_json(meta_path, meta)
     return paths_out
 
 
@@ -1400,7 +1398,5 @@ def ingest_source(
             source_files.append(name)
         meta["source_files"] = source_files
         meta.setdefault("source_file", name)
-        meta_path.write_text(
-            json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-        )
+        atomic_io.write_json(meta_path, meta)
     return paths

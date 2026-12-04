@@ -26,8 +26,8 @@ works/<series-id>-<slug>/          # 一个系列一个根目录
 
 ## 翻译流程（v2）
 
-0. **接入原文**：AO3 / FicHub / PDF / Wattpad TXT 用转换器生成 `source/work.md` + `meta.json`；TXT/Markdown 也可以直接接入 v2。
-1. **建系列/书 + 接入**：`ingest_book_v2.py` 创建系列根、书子 work，把多个源文件接成连续章号，写 `source/chapters/ch-NN.json`，并设置 `source_complete`；范围标记（如 `Ch 1-4`、`Ch18-19-20`）会记录 `covered_chapters`。独立 `---` 行按场景边界接入为 `separator` 段（target 固定为 `---`），长段落先按行、再按句切分，并记录 `source_start`/`source_end`。
+0. **下载快照**：全量下载先放到 `downloads/<series-id>/inbox/`，用转换器生成 Markdown，再用 `download_snapshot.py` 把原始件和派生件建成不可变快照（`snapshots/<时间戳>/raw` + `derived` + `manifest.json`）；内容相同只记重复、不再建快照。`current.json` 指向最新快照，`ingested_snapshot` 只由成功接入推进。
+1. **建系列/书 + 接入**：`ingest_book_v2.py` 创建系列根、书子 work，把多个源文件接成连续章号，写 `source/chapters/ch-NN.json`，并设置 `source_complete`；增量更新用 `--snapshot` 接入完整快照，先比对章节表，已有章节缺失时默认拒绝，避免编号错位。范围标记（如 `Ch 1-4`、`Ch18-19-20`）会记录 `covered_chapters`。独立 `---` 行按场景边界接入为 `separator` 段（target 固定为 `---`），长段落先按行、再按句切分，并记录 `source_start`/`source_end`。
 2. **术语表**：三层——全局表（`glossary/hp.json`，只收原著 HP 正典译名和性转马尔福统一规则）、系列主表（本系列所有书共用，可补系列特有词，覆盖正典须标 `override_global`）、书副本（全局 + 系列 + 本书本地补充）。书内新词先写副本，交付前用 `sync_glossary.py --merge-back` 回并系列主表，不回并全局表；翻译时只注入当前批实际出现的术语。
 3. **预扫描**：整本书源齐了再做；`prescan_book.py` 按章并行（默认 2），生成 digest、style brief、synopsis、book story bible，并合并进系列 bible。
 4. **翻译**：`translate_book_v2.py` 先做 AI 术语对齐（系列书默认；low effort；覆盖缺口先由模型提出 alias/新词/忽略/未决，确定性校验后写入系列主表并同步书副本，未决或仍有缺口则拒绝开始翻译），再按 token 预算打包，等长 JSON 数组，校验数量/完整/非空；协议失败重试 2 次，最后逐段回退，不静默丢段。
@@ -42,7 +42,7 @@ works/<series-id>-<slug>/          # 一个系列一个根目录
 - **译文标准**：读起来像中文原创小说；中文标点、中文引号；不保留英文原词；不添加译者注。
 - **并发与重试**：修改类入口（翻译、润色、修复、`--apply` 流畅度、交付、接入、术语合并/对齐、转换器）持独占跨进程锁；审查、检查、导出持共享锁；交付和术语合并同时锁系列和全部书。默认锁被占用立即失败，`--lock-wait` 或 `MALFOID_LOCK_WAIT` 可等待。模型传输层对 408/409/429/5xx、超时和连接错误做有界退避重试并写 `work_temp/retry.jsonl`；永久错误立即失败，preflight 不重试。
 - **模型**：只用本机 pi 的本地模型 `deepseek-v4-1-flash/DeepSeek-V4.1-Flash-1017-TensorFold-Zig`；推理 token 计入 `max_tokens`；翻译/润色默认 low（质量优先，慢一点可以接受）；预扫描和审查默认 none；审查后的修复默认 low；中文流畅度检查默认 medium。本地端点支持最多 4 路并发（并行提高 tps）；有 worker 池的阶段（预扫描 digest、审查块）可用 `--workers` 并行，上限 4，翻译/润色/修复/流畅度检查按批串行。启动并行任务前先跑 `tools/preflight_model.py`，按实测推荐值设置 worker 数，不要无条件开满。
-- **原文更新**：旧版本 `source/`、`work_temp/`、`meta.json`、译文和交付文件归档到 `<book>/archive/<时间戳>/`，不删除。
+- **原文更新**：每次全量下载生成新的不可变快照；接入完整快照时，未变化段按 `source_hash` 携带译文，变化章节和旧交付归档到 `<book>/archive/<时间戳>/`，不删除。新增章节用 `--chapters` 只翻译/审查/交付该章；整本书源未完结时保持 `source_complete: false`，预扫描等完结后再跑。每本书的派生进度用 `book_progress.py` 生成 `work_temp/progress.json`，不手工维护第二份状态。
 
 ## 失败处理（v2）
 
@@ -60,7 +60,15 @@ works/<series-id>-<slug>/          # 一个系列一个根目录
 .venv/bin/python tools/pdf_convert.py <下载的.pdf> --meta-from <AO3.html> --work-id <id>
 .venv/bin/python tools/txt_convert.py "<source-dir>"
 
+# 0a. 下载快照（原始件 + 派生件；内容相同只记重复）
+.venv/bin/python tools/download_snapshot.py \
+  --series-root downloads/<series-id> \
+  --source downloads/<series-id>/inbox/<download-file> \
+  --derived downloads/<series-id>/inbox/<converted-file> \
+  --converter <converter>
+
 # 1. 建系列/书 + 接入多个源文件（连续章号，标记完成）
+# 增量更新改用 --snapshot <snapshots/时间戳>，只接入完整快照
 .venv/bin/python tools/ingest_book_v2.py \
   --series-root works/<series-id>-<slug> \
   --series-id <series-id> \
@@ -68,6 +76,14 @@ works/<series-id>-<slug>/          # 一个系列一个根目录
   --author "<author>" \
   --book 1 --title-book "Book 1" \
   --source "<source-file-1>" "<source-file-2>"
+# 增量更新：接入完整快照（默认 source_complete=false；--complete 标记完结）
+.venv/bin/python tools/ingest_book_v2.py \
+  --series-root works/<series-id>-<slug> \
+  --series-id <series-id> \
+  --title "<series-title>" \
+  --author "<author>" \
+  --book 2 --title-book "Book 2" \
+  --snapshot downloads/<series-id>/snapshots/<timestamp>
 
 # 2. 预扫描（整本书源齐了再跑；默认 effort none）
 .venv/bin/python tools/prescan_book.py works/<series>/books/book-01 --workers 1
@@ -123,6 +139,9 @@ works/<series-id>-<slug>/          # 一个系列一个根目录
 
 # 7. 导出人读版术语表
 .venv/bin/python tools/export_glossary.py works/<series>/books/book-01
+
+# 7b. 派生翻译进度（只读；--write 写 work_temp/progress.json）
+.venv/bin/python tools/book_progress.py works/<series>/books/book-01
 ```
 
 v1 试译迁移工具（`preview_migration.py`、`preview_pipeline.py`、`review_preview.py`）已归档到 `archive/v1/tools/`，日常 v2 流程不再经过它们。

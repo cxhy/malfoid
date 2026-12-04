@@ -81,11 +81,14 @@ the default `hp-fanfic`.
 
 | Tool | Purpose |
 |---|---|
-| `ingest_book_v2.py` | create a series/book and ingest source files into chapter state; records `covered_chapters` for range markers, keeps standalone `---` as separator segments and records source offsets |
+| `ingest_book_v2.py` | create a series/book and ingest source files into chapter state; `--snapshot` ingests an immutable download snapshot after comparing its chapter map with existing state; records `covered_chapters` for range markers, keeps standalone `---` as separator segments and records source offsets |
 | `txt_convert.py` | convert chapter-numbered TXT into Markdown + `meta.json` |
 | `translate_book_v2.py` | translate pending segments and polish them end-to-end; saves per batch, `--max-seconds` stops gracefully; uses the merged series + book glossary and the configured polish skill in light-edit mode; reports uncovered source proper nouns before translating |
 | `prescan_book.py` | per-book prescan CLI: parallel digests, style/synopsis/bible; composes digest and bible prompts from the active profile and binds caches to profile, rules and model identity |
 | `book_state.py` | series root, book sub-work, and global/series/book glossary resolution |
+| `download_snapshot.py` | create an immutable download snapshot under `downloads/<series>/snapshots/`, with raw/derived hashes, chapter map, duplicate detection and `current.json`; `--url` can fetch a full download page |
+| `source_snapshot.py` | snapshot storage primitives: manifest/current/history, hash verification, chapter plan comparison |
+| `book_progress.py` | derive per-chapter translation/review/delivery progress from chapter state and artifacts; `--write` stores `work_temp/progress.json` |
 | `sync_glossary.py` | merge global + series into book copies; `--merge-back` merges book-local terms into the series master (never the global table) |
 | `segment_state.py` | source parsing with hard blank-line/scene-separator boundaries, line-aware long-segment splitting, source offsets, chapter/segment state, Markdown rendering (single-newline source lines become paragraph breaks in translated output), deterministic chapter headings |
 | `atomic_io.py` | atomic state publication: exclusive same-directory temporary file, flush/fsync, `os.replace`; `write_json` is the shared writer for state and report JSON, and a failed write keeps the previous file |

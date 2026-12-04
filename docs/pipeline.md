@@ -18,7 +18,7 @@ works/<series-id>-<slug>/
 ├── glossary.json                    series master glossary (global baseline + series terms)
 ├── story_bible.md                   series-level reference (built from prescan)
 └── books/book-NN/                   one book per sub-work
-    ├── meta.json                    title, author, chapters, source_complete, source files
+    ├── meta.json                    title, author, chapters, source_complete, source_snapshot, source files
     ├── source/
     │   ├── work.md                  chapter-aligned source Markdown (generated)
     │   └── chapters/ch-NN.json      segment state: source, source_hash, target
@@ -491,14 +491,31 @@ Raise `--max-tokens` only after the split ladder, not before it.
 
 ## 12. Source updates and archives
 
-v2 has no separate incremental-update tool. Source updates use a re-ingest:
+Incremental updates use immutable download snapshots:
 
-1. Put the new source files in the download area.
-2. Re-run `ingest_book_v2.py` with the complete source list.
-3. Targets are carried forward by `source_hash` for unchanged segments; changed
-   chapters and stale chapter files are archived under `archive/<timestamp>/`.
-4. Verify chapter numbering before translating. If markers are absent or numbering
-   shifted, restore the affected chapter state from `archive/`.
+```text
+downloads/<series-id>/
+├── inbox/                       # raw downloads awaiting conversion
+├── snapshots/<timestamp>/       # immutable full download
+│   ├── manifest.json            # source URL, file hashes, chapter map
+│   ├── raw/                     # untouched download
+│   └── derived/                 # converted Markdown
+├── current.json                 # latest snapshot; ingested_snapshot advances last
+└── history.jsonl                # attempts, including duplicates
+```
+
+1. Convert the full download, then create a snapshot with
+   `download_snapshot.py`. Identical content is recorded as a duplicate and does
+   not create another copy.
+2. Ingest the complete snapshot with `ingest_book_v2.py --snapshot`. The command
+   compares the snapshot chapter map with existing chapter state. A snapshot that
+   would drop an existing chapter is refused unless `--allow-renumber` is given.
+3. Unchanged segments carry targets forward by `source_hash`; changed chapters and
+   stale chapter files are archived under `archive/<timestamp>/`.
+4. Translate, review, fix and deliver only the added or changed chapters with
+   `--chapters`. Keep `source_complete: false` until the author finishes the book.
+5. Run `book_progress.py` to derive `work_temp/progress.json`; do not maintain a
+   second hand-written progress table.
 
 Old source versions, `meta.json`, and delivery files are archived, never deleted.
 Per-run backups also exist for polish/readability (`archive/repolish-<timestamp>/`,
@@ -509,7 +526,8 @@ Per-run backups also exist for polish/readability (`archive/repolish-<timestamp>
 | Stage | Tool | Output |
 |---|---|---|
 | Convert | `ao3_convert.py`, `fic_convert.py`, `pdf_convert.py`, `txt_convert.py`, `epub_convert.py`, `sb_convert.py` | `source/work.md` + `meta.json` |
-| Ingest | `ingest_book_v2.py` | `source/chapters/ch-NN.json` |
+| Snapshot | `download_snapshot.py` | immutable `downloads/<series>/snapshots/<ts>/` + manifest |
+| Ingest | `ingest_book_v2.py` | `source/chapters/ch-NN.json`; `--snapshot` checks the chapter map first |
 | Prescan | `prescan_book.py` | `work_temp/prescan/`, series `story_bible.md` |
 | Glossary sync | `sync_glossary.py` | book copies; `--merge-back` series master |
 | Glossary audit | `align_glossary.py` | coverage/variant report |
@@ -522,6 +540,7 @@ Per-run backups also exist for polish/readability (`archive/repolish-<timestamp>
 | Fluency edit | `readability_pass.py` | `work_temp/readability/pass/ch-NN/` |
 | Verify | `verify_book.py` | machine-readable report |
 | Deliver | `book_delivery.py` | Markdown + HTML (+ parts) |
+| Progress | `book_progress.py` | derived `work_temp/progress.json` |
 
 ## 14. Profile
 
