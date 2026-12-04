@@ -22,6 +22,7 @@ import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 
+import atomic_io
 from token_budget import estimate_tokens
 
 CHAPTERS_DIR = "chapters"
@@ -352,8 +353,9 @@ def chapter_path(book_dir: Path, number: int | float) -> Path:
 
 
 def save_chapter(path: Path, chapter: dict) -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(chapter, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    atomic_io.write_text(
+        path, json.dumps(chapter, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
     return path
 
 
@@ -460,9 +462,7 @@ def _target_units(source: str, target: str) -> list[str]:
 
 def translated_paragraph_count(source: str, target: str) -> int:
     """Count target paragraphs after delivery normalization, excluding separators."""
-    return len(
-        [unit for unit in _target_units(source, target) if not _is_separator_block(unit)]
-    )
+    return len([unit for unit in _target_units(source, target) if not _is_separator_block(unit)])
 
 
 def source_separator_count(text: str) -> int:
@@ -554,9 +554,7 @@ def _align_paragraph_blocks(
     target_length_prefix = [0]
     for length in target_lengths:
         target_length_prefix.append(target_length_prefix[-1] + length)
-    length_scale = (
-        sum(target_lengths) / sum(source_lengths) if sum(source_lengths) else 1.0
-    )
+    length_scale = sum(target_lengths) / sum(source_lengths) if sum(source_lengths) else 1.0
     infinity = float("inf")
     cost = [[infinity] * (target_total + 1) for _ in range(source_total + 1)]
     previous: list[list[tuple[int, int, int, int] | None]] = [
@@ -589,8 +587,7 @@ def _align_paragraph_blocks(
                     )
                     expected_source_chars = target_chars / length_scale
                     length_cost = (
-                        (source_chars - expected_source_chars)
-                        / max(20.0, float(source_chars))
+                        (source_chars - expected_source_chars) / max(20.0, float(source_chars))
                     ) ** 2 * 20.0
                     bonus = (
                         2.0
@@ -671,12 +668,8 @@ def _align_chunk_ranges(
     target_total = len(target_chunks)
     if source_total == target_total:
         return [(index, index + 1, index, index + 1) for index in range(source_total)]
-    source_sentences = [
-        sum(_source_sentence_counts(chunk)) for chunk in source_chunks
-    ]
-    target_sentences = [
-        sum(_target_sentence_counts(chunk)) for chunk in target_chunks
-    ]
+    source_sentences = [sum(_source_sentence_counts(chunk)) for chunk in source_chunks]
+    target_sentences = [sum(_target_sentence_counts(chunk)) for chunk in target_chunks]
     source_prefix = [0]
     for count in source_sentences:
         source_prefix.append(source_prefix[-1] + count)
@@ -734,7 +727,7 @@ def _repair_paragraphs_proportional(
     details: list[dict] = []
     position = 0
     for index, count in enumerate(allocation):
-        repaired.append("".join(target_units[position:position + count]).strip())
+        repaired.append("".join(target_units[position : position + count]).strip())
         details.append(
             {
                 "source_paragraph": index,
@@ -780,7 +773,7 @@ def _repair_paragraph_list(
         )
         position = 0
         for offset, count in enumerate(allocation):
-            repaired.append("".join(target_units[position:position + count]).strip())
+            repaired.append("".join(target_units[position : position + count]).strip())
             details.append(
                 {
                     "source_paragraph": source_start + offset,
@@ -793,9 +786,7 @@ def _repair_paragraph_list(
     return repaired, details, changed
 
 
-def _repair_block_report(
-    source: str, target: str
-) -> tuple[str, list[dict], bool]:
+def _repair_block_report(source: str, target: str) -> tuple[str, list[dict], bool]:
     source_units = _source_units_with_kind(source)
     source_chunks, source_separators = _source_chunks(source_units)
     target_lines = [line for line in target.splitlines() if line.strip()]
@@ -810,14 +801,10 @@ def _repair_block_report(
         if source_start != target_start or source_end != target_end:
             changed = True
         source_paragraphs = [
-            paragraph
-            for chunk in source_chunks[source_start:source_end]
-            for paragraph in chunk
+            paragraph for chunk in source_chunks[source_start:source_end] for paragraph in chunk
         ]
         target_paragraphs = [
-            paragraph
-            for chunk in target_chunks[target_start:target_end]
-            for paragraph in chunk
+            paragraph for chunk in target_chunks[target_start:target_end] for paragraph in chunk
         ]
         if not source_paragraphs:
             continue
@@ -836,7 +823,7 @@ def _repair_block_report(
         offset = 0
         for chunk_index in range(source_start, source_end):
             chunk_size = len(source_chunks[chunk_index])
-            chunk_repaired[chunk_index] = repaired[offset:offset + chunk_size]
+            chunk_repaired[chunk_index] = repaired[offset : offset + chunk_size]
             offset += chunk_size
     rebuilt: list[str] = []
     for chunk_index, paragraphs in enumerate(chunk_repaired):
@@ -861,9 +848,7 @@ def _source_units_with_kind(text: str) -> list[tuple[str, str]]:
     if "\n\n" in text:
         for block in _paragraph_blocks(text):
             value = block.strip()
-            units.append(
-                ("separator" if _is_separator_block(value) else "paragraph", value)
-            )
+            units.append(("separator" if _is_separator_block(value) else "paragraph", value))
         return units
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     current = ""
@@ -989,8 +974,10 @@ def chinese_number(value: int | float) -> str:
     if number.is_integer():
         return _chinese_integer(int(number))
     whole, _, fraction = f"{number:g}".partition(".")
-    return _chinese_integer(int(whole)) + "点" + "".join(
-        _CHINESE_DIGITS[int(digit)] for digit in fraction
+    return (
+        _chinese_integer(int(whole))
+        + "点"
+        + "".join(_CHINESE_DIGITS[int(digit)] for digit in fraction)
     )
 
 
@@ -1102,7 +1089,9 @@ def carry_targets(old_chapter: dict, new_chapter: dict) -> int:
         if not candidates:
             continue
         for position, old in enumerate(candidates):
-            if old.get("source") == segment.get("source") and old.get("kind") == segment.get("kind"):
+            if old.get("source") == segment.get("source") and old.get("kind") == segment.get(
+                "kind"
+            ):
                 segment["target"] = old["target"]
                 candidates.pop(position)
                 carried += 1
@@ -1121,9 +1110,7 @@ def _chapter_sort_key(path: Path) -> float:
     return float(m.group(1)) if m else 0.0
 
 
-def resolve_chapter_paths(
-    book_dir: Path, chapters: list[int | float] | None = None
-) -> list[Path]:
+def resolve_chapter_paths(book_dir: Path, chapters: list[int | float] | None = None) -> list[Path]:
     """Return chapter state paths for a selection, or all when ``chapters`` is None.
 
     An explicitly empty selection and unknown chapter numbers raise ``ValueError``
@@ -1137,9 +1124,7 @@ def resolve_chapter_paths(
     wanted = sorted({chapter_number(value) for value in chapters})
     if not wanted:
         raise ValueError("chapter selection is empty")
-    by_number = {
-        chapter_number(path.stem.split("-")[-1]): path for path in paths
-    }
+    by_number = {chapter_number(path.stem.split("-")[-1]): path for path in paths}
     missing = [value for value in wanted if value not in by_number]
     if missing:
         raise ValueError(f"chapter state not found: {missing}")
@@ -1163,11 +1148,7 @@ def render_book(
     paths = sorted(chapters_dir.glob("ch-*.json"), key=_chapter_sort_key)
     if chapters is not None:
         wanted = {chapter_number(value) for value in chapters}
-        paths = [
-            path
-            for path in paths
-            if chapter_number(path.stem.split("-")[-1]) in wanted
-        ]
+        paths = [path for path in paths if chapter_number(path.stem.split("-")[-1]) in wanted]
     chapters = [load_chapter(path) for path in paths]
     parts = []
     for chapter in chapters:
@@ -1279,7 +1260,9 @@ def _parse_serialized_source(
             if _BOOK_LABEL_RE.match(line):
                 continue
             inferred_label = (
-                f"Ch {inferred_start:g}" if isinstance(inferred_start, float) else f"Ch {inferred_start}"
+                f"Ch {inferred_start:g}"
+                if isinstance(inferred_start, float)
+                else f"Ch {inferred_start}"
             )
             start_chapter(inferred_start, inferred_label)
         if line.strip() == "":

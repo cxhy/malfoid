@@ -181,9 +181,7 @@ def select_chapters(
     wanted_numbers = sorted({segment_state.chapter_number(value) for value in wanted})
     if not wanted_numbers:
         raise ValueError("chapter selection is empty")
-    available = {
-        segment_state.chapter_number(chapter.get("chapter")) for chapter in chapters
-    }
+    available = {segment_state.chapter_number(chapter.get("chapter")) for chapter in chapters}
     missing = [value for value in wanted_numbers if value not in available]
     if missing:
         raise ValueError(f"chapter state not found: {missing}")
@@ -196,9 +194,7 @@ def select_chapters(
 
 def chapter_report_dir(book_dir: Path, chapters: list[int | float]) -> Path:
     """Return the per-chapter review report directory for a selection."""
-    labels = [
-        f"ch-{segment_state.chapter_slug(value)}" for value in chapters
-    ]
+    labels = [f"ch-{segment_state.chapter_slug(value)}" for value in chapters]
     return Path(book_dir) / "translation" / "review" / "-".join(labels)
 
 
@@ -232,6 +228,7 @@ def review_book(
     trace_dir: Path | None = None,
     report_dir: Path | None = None,
     chapters: list[int | float] | None = None,
+    cache_identity: str = "",
 ) -> dict[str, Any]:
     """Review a book or selected chapters with one block plan and write reports."""
     book = Path(book_dir)
@@ -239,9 +236,7 @@ def review_book(
     if not chapters:
         raise ValueError(f"book has no chapter state: {book}")
     segments, global_map = flatten_segments(chapters)
-    blocks = review_blocks.plan_blocks(
-        segments, budget, measure, max_segments=max_segments
-    )
+    blocks = review_blocks.plan_blocks(segments, budget, measure, max_segments=max_segments)
     if limit_blocks is not None:
         if limit_blocks < 1:
             raise ValueError("limit_blocks must be positive")
@@ -269,6 +264,7 @@ def review_book(
         trace_dir=trace_dir,
         rules=rules,
         glossary_terms=glossary_terms,
+        cache_identity=cache_identity,
         max_segments=max_segments,
     )
     if len(reviews) != len(blocks):
@@ -276,9 +272,7 @@ def review_book(
     candidates = review_evidence.collect_candidates(reviews, blocks)
     candidates, untraceable_candidates = map_candidates(candidates, global_map)
     local_reviews, untraceable_issues = map_reviews(reviews, global_map)
-    evidence = verify_and_arbitrate(
-        client, candidates, chapters, glossary_terms=glossary_terms
-    )
+    evidence = verify_and_arbitrate(client, candidates, chapters, glossary_terms=glossary_terms)
     summary = review_reports.write_review_reports(
         book, local_reviews, evidence_result=evidence, report_dir=report_dir
     )
@@ -376,8 +370,15 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--effort", default="none")
     parser.add_argument("--max-tokens", type=int, default=24000)
     parser.add_argument("--budget", type=int, default=review_blocks.DEFAULT_REVIEW_BUDGET)
-    parser.add_argument("--workers", type=int, default=None, help="review workers; default: preflight recommendation")
-    parser.add_argument("--no-preflight", action="store_true", help="skip the endpoint probe and use one worker")
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=None,
+        help="review workers; default: preflight recommendation",
+    )
+    parser.add_argument(
+        "--no-preflight", action="store_true", help="skip the endpoint probe and use one worker"
+    )
     parser.add_argument("--max-bisect-depth", type=int, default=review_blocks.DEFAULT_BISECT_DEPTH)
     parser.add_argument(
         "--max-segment-retries", type=int, default=review_blocks.DEFAULT_SEGMENT_RETRIES
@@ -449,6 +450,11 @@ def main(argv: list[str] | None = None) -> None:
             trace_dir=trace_dir,
             report_dir=report_dir,
             chapters=chapters,
+            cache_identity=(
+                f"{args.model}|{args.effort}|{args.max_tokens}|"
+                f"{args.max_bisect_depth}|{args.max_segment_retries}|"
+                f"{args.max_calls}"
+            ),
         )
     except ValueError as exc:
         parser.error(str(exc))

@@ -192,7 +192,9 @@ and `AGENTS.md` now document the prescan, story bible, profile and continuity re
 
 1. **Paragraph-level JSON protocol.** Translate/polish numbered paragraphs and validate
    array length/order. This is the biggest remaining robustness gap versus Wenyi, and
-   would eliminate merged/split paragraph damage at the source.
+   would eliminate merged/split paragraph damage at the source. *Closed in v2:* batches
+   already return an equal-length JSON array validated for count, order and non-empty
+   targets; see §7 for the remaining gaps.
 2. **Evidence agent loop.** Add bounded on-demand evidence queries for review, rather
    than supplying all evidence up front. Useful for very long books.
 3. **Precision mode.** Optional independent drafts + synthesis for chapters where names,
@@ -221,3 +223,67 @@ Malfoid is now specialised around the failure modes of HP fanfiction translation
 
 The glossary remains human-curated, as before; the new layer supplies the book-level
 facts and cross-chapter checks that a glossary alone cannot provide.
+
+## 7. Reassessment against Wenyi v1.9.0 (2026-12-04)
+
+The upstream project is `BigDawnGhost/wenyi`; this reassessment reads commit `9fc331b`
+(v1.9.0, 2026-12-03). The old local checkout `/home/guodz/wenyi/wenyi` no longer exists.
+
+### 7.1 New upstream mechanisms worth learning from
+
+- **Term extraction from completed pairs.** After a body batch is saved, Wenyi extracts
+  terms from the source/target pairs, checkpoints that extraction, and refreshes the
+  glossary snapshot before the next pending batch. Uncertain mappings are deferred,
+  alternate translations become conflicts for human resolution, and a manual decision
+  is never overwritten by cached uncertainty
+  (`steps/agents/glossary_extractor.py`, `pipeline/translate/glossary_notes.py`,
+  `docs/development/pipeline.md#translation-checkpoints`).
+- **Inference identity in cache keys.** Review, precision and terminology reuse bind
+  content, policy, options and reachable inference identities; a model, endpoint or
+  semantic prompt change invalidates cached work, while an unrelated route change does
+  not. Invalid responses are failures, not negative caches
+  (`docs/development/pipeline.md#cache-identity`).
+- **Review shadow state and issue lifecycle.** Review mutates only a shadow overlay,
+  blind re-review reads revised text without earlier issue descriptions, and issues that
+  disappear are recorded as `not_rereported` rather than claimed fixed
+  (`review/session.py`, `pipeline/review/review_workflow.py`).
+- **Atomic publication.** State files publish through exclusive same-directory temporary
+  files and atomic replacement; chapter completion commits through a publication journal
+  (`docs/development/pipeline.md#storage-and-artifacts`).
+- **Autofix publication guard.** A publication index records expected target hashes
+  before writes; already-applied replacements are recognized and an unrelated manual
+  edit becomes a conflict (`pipeline/autofix/autofix_publish.py`).
+
+### 7.2 Audit of malfoid v2 against those mechanisms
+
+| Area | Malfoid v2 today | Gap |
+|---|---|---|
+| Prescan profile rules | `prescan_book.py` uses hardcoded digest/style/synopsis/bible prompts | `profiles/hp-fanfic/prescan_digest.md` and `story_bible.md` are unused; the §14 claim that all model tools compose from the profile is false for prescan |
+| Prescan cache identity | digest keyed by source hash only; style/synopsis/bible by digest-context hash | prompt, profile, model and effort changes silently reuse stale artifacts |
+| Review cache identity | key = cache version + rules hash + glossary hash + block content | model, effort and max-tokens are not bound; after a model update, old block results are reused |
+| State publication | `segment_state.save_chapter` and `book_state._write_json` write in place | a crash mid-write can corrupt chapter state; no journal |
+| Review protocol | completion receipt, exact reviewed count, bounded bisection, evidence rounds, arbitration | already matches the upstream contract |
+| Fix guard | review-time target comparison, issue hash for idempotence | already matches the upstream publication guard; no cross-round issue ledger |
+| Paragraph protocol | equal-length JSON array with count/order/non-empty validation | §5 item 1 is closed; keep the document from repeating it |
+| Glossary | curated tables + pre-translation AI alignment from source only | invented names that first appear mid-book are not extracted from completed pairs |
+
+### 7.3 Priorities
+
+1. **P0 — bind cache identity.** Add model, effort, prompt/profile version and digest
+   policy to prescan and review cache keys. This is the cheapest correctness fix and
+   matters immediately after a model change.
+2. **P0 — atomic state writes.** Publish chapter, meta and glossary JSON through a
+   same-directory temporary file plus `os.replace`.
+3. **P0 — restore prescan profile injection.** Compose digest/style/synopsis/bible
+   prompts from the active profile and include the profile version in the cache key.
+4. **P1 — post-batch term candidates.** Extract new source/target term pairs after each
+   batch, write proposals and conflicts, and feed the next batch; never overwrite a
+   curated entry automatically.
+5. **P1 — issue lifecycle ledger.** Track confirmed, fixed, not-rereported and still
+   failing across review rounds so a later PASS cannot silently erase history.
+6. **P2 — precision drafts** for reveal-dense chapters (three drafts plus synthesis),
+   **numbered output filenames** instead of silent overwrite, and structured progress
+   payloads for long runs.
+
+Not adopted: the importable SDK, SQL/Web/Desktop storage, EPUB/DOCX/PDF writers and
+format annotation alignment. Malfoid keeps its file-based, per-book workflow.

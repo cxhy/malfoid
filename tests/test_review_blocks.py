@@ -618,7 +618,10 @@ def test_no_issue_rejects_chinese_confirmation_entries() -> None:
     )
     assert review_blocks._is_no_issue({"message": "译名正确。", "proposal": "保持不变"})
     assert not review_blocks._is_no_issue(
-        {"message": "原文是 Privet Drive，译文写成女贞路，术语表要求女贞路。", "proposal": "改为女贞路。"}
+        {
+            "message": "原文是 Privet Drive，译文写成女贞路，术语表要求女贞路。",
+            "proposal": "改为女贞路。",
+        }
     )
 
 
@@ -635,3 +638,44 @@ def test_plan_blocks_caps_segments_per_block() -> None:
 def test_plan_blocks_rejects_a_non_positive_max_segments() -> None:
     with pytest.raises(ValueError, match="max_segments"):
         review_blocks.plan_blocks([_segment(0, "x")], 10, measure=len, max_segments=0)
+
+
+def test_block_cache_key_binds_model_identity() -> None:
+    block = [_segment(0, "Draco waited.", "德拉科等待着。")]
+    first = review_blocks.block_cache_key(block, rules="rules", identity="model-a")
+    second = review_blocks.block_cache_key(block, rules="rules", identity="model-b")
+    assert first != second
+
+
+def test_run_review_reuses_cache_only_for_the_same_identity(tmp_path: Path) -> None:
+    segments = [_segment(0, "Draco waited.", "德拉科等待着。")]
+    first_client = ReviewClient()
+    review_blocks.run_review(
+        first_client,
+        segments,
+        budget=100,
+        workers=1,
+        cache_dir=tmp_path,
+        cache_identity="model-a",
+    )
+    cached_client = ReviewClient()
+    review_blocks.run_review(
+        cached_client,
+        segments,
+        budget=100,
+        workers=1,
+        cache_dir=tmp_path,
+        cache_identity="model-a",
+    )
+    assert cached_client.calls == []
+
+    other_client = ReviewClient()
+    review_blocks.run_review(
+        other_client,
+        segments,
+        budget=100,
+        workers=1,
+        cache_dir=tmp_path,
+        cache_identity="model-b",
+    )
+    assert len(other_client.calls) == 1

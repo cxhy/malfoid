@@ -282,3 +282,36 @@ def test_run_prescan_infers_the_series_root_and_merges(tmp_path: Path) -> None:
     result = prescan_book.run_prescan(book, FakeClient())
     assert result.series_bible == root / book_state.SERIES_BIBLE
     assert "STORY BIBLE BODY" in result.series_bible.read_text(encoding="utf-8")
+
+
+def test_digest_cache_identity_invalidates_stale_prompts(tmp_path: Path) -> None:
+    root = _series(tmp_path)
+    book = book_state.resolve_book(root, 1)
+    _ingest(book, tmp_path)
+    prescan_book.run_digests(book, FakeClient(), identity="model-a", digest_rules="rules A")
+
+    assert all(entry["cached"] is True for entry in prescan_book.plan_digests(book, "model-a"))
+    assert all(entry["cached"] is False for entry in prescan_book.plan_digests(book, "model-b"))
+
+
+def test_run_prescan_injects_profile_rules_and_binds_identity(tmp_path: Path) -> None:
+    root = _series(tmp_path)
+    book = book_state.resolve_book(root, 1)
+    _ingest(book, tmp_path)
+    client = FakeClient()
+    prescan_book.run_prescan(book, client, cache_identity="model-a|low|1024")
+
+    digest_prompts = [prompt for prompt in client.calls if "TASK: DIGEST" in prompt]
+    assert digest_prompts
+    assert all("哈利波特同人章节 digest 要求" in prompt for prompt in digest_prompts)
+    bible_prompts = [prompt for prompt in client.calls if "TASK: STORY_BIBLE" in prompt]
+    assert bible_prompts and "哈利波特同人全书 story bible 要求" in bible_prompts[0]
+
+    second = FakeClient()
+    prescan_book.run_prescan(book, second, cache_identity="model-a|low|1024")
+    assert second.digest_calls() == 0
+    assert second.calls == []
+
+    third = FakeClient()
+    prescan_book.run_prescan(book, third, cache_identity="model-b|low|1024")
+    assert third.digest_calls() == 2

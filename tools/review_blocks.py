@@ -19,6 +19,7 @@ from typing import Any
 
 import batch_translate
 import json_repair
+from atomic_io import write_text as atomic_write_text
 from batch_translate import DEFAULT_BATCH_BUDGET
 from model_client import call_client
 from token_budget import estimate_tokens
@@ -74,8 +75,7 @@ def plan_blocks(
                 f"the review block budget of {budget}"
             )
         if current and (
-            used + size > budget
-            or (max_segments is not None and len(current) >= max_segments)
+            used + size > budget or (max_segments is not None and len(current) >= max_segments)
         ):
             blocks.append(current)
             current = []
@@ -557,16 +557,20 @@ def review_block(
     }
 
 
-CACHE_VERSION = 5
+CACHE_VERSION = 6
 
 
 def block_cache_key(
-    block: list[dict[str, Any]], rules: str | None = None, glossary: str | None = None
+    block: list[dict[str, Any]],
+    rules: str | None = None,
+    glossary: str | None = None,
+    identity: str = "",
 ) -> str:
     rules_hash = hashlib.sha256((rules or "").encode("utf-8")).hexdigest()
     glossary_hash = hashlib.sha256((glossary or "").encode("utf-8")).hexdigest()
     payload = [
         CACHE_VERSION,
+        identity,
         rules_hash,
         glossary_hash,
         *[
@@ -602,6 +606,7 @@ def run_review(
     trace_dir: Path | None = None,
     rules: str | None = None,
     glossary_terms: list[Any] | None = None,
+    cache_identity: str = "",
     limit_blocks: int | None = None,
     max_segments: int | None = None,
 ) -> list[dict[str, Any]]:
@@ -627,10 +632,8 @@ def run_review(
         trace_dir.mkdir(parents=True, exist_ok=True)
 
     def review_one(block: list[dict[str, Any]]) -> dict[str, Any]:
-        glossary = _glossary_text(
-            batch_translate.relevant_glossary_terms(block, glossary_terms)
-        )
-        key = block_cache_key(block, rules, glossary)
+        glossary = _glossary_text(batch_translate.relevant_glossary_terms(block, glossary_terms))
+        key = block_cache_key(block, rules, glossary, cache_identity)
         cache_path = cache_dir / f"{key}.json" if cache_dir is not None else None
         if cache_path is not None:
             cached = _read_cache(cache_path)
@@ -649,7 +652,8 @@ def run_review(
         )
         if trace_dir is not None:
             trace_path = trace_dir / f"{key}.json"
-            trace_path.write_text(
+            atomic_write_text(
+                trace_path,
                 json.dumps(
                     {"segments": _indices(block), "events": events},
                     ensure_ascii=False,
@@ -659,8 +663,10 @@ def run_review(
                 encoding="utf-8",
             )
         if cache_path is not None and result.get("complete") is True:
-            cache_path.write_text(
-                json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+            atomic_write_text(
+                cache_path,
+                json.dumps(result, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
             )
         return result
 

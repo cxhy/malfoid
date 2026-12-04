@@ -199,7 +199,8 @@ Output handling:
 - `--max-calls` (default 128) bounds total calls per block; `--max-review-segments`
   (default 40) caps segments per prompt.
 - Raw failure responses go to `work_temp/review_traces/`; completed blocks are cached
-  under `work_temp/review_cache/` by content + rules fingerprint.
+  under `work_temp/review_cache/` by content, rules, glossary and model/recovery
+  identity, so a model or effort change invalidates the cache.
 - Evidence verification checks candidates against the text and glossary; conflicting
   candidates go to arbitration. A candidate whose anchor target exactly hits a
   glossary `forbidden_targets` variant is confirmed deterministically without a model
@@ -397,9 +398,12 @@ under `work_temp/prescan/`:
 | `chunk_map.json` | chapter mapping |
 | `meta.json` | source hashes, profile version, usage, cache identity |
 
-Digests are content-addressed (`digests/<sha>.md`); a rerun reuses unchanged chapters and
-only calls the model for changed inputs. `--force` regenerates everything. Prescan
-merges the book story bible into the series `story_bible.md`.
+Digests are content-addressed (`digests/<sha>-<identity>.md`) where `identity` binds
+the profile version, digest rule text and the caller-supplied model/effort; style,
+synopsis and bible caches carry the same identity. A rerun reuses unchanged chapters
+only when the prompt and model identity also match. `--force` regenerates everything.
+Prescan composes digest and story-bible prompts from the active profile and merges the
+book story bible into the series `story_bible.md`.
 
 **Current consumption.** The series/book story-bible **term tables** feed review and
 fix through `book_state.load_context_terms`; the glossary wins on conflicts. The
@@ -496,8 +500,9 @@ Per-run backups also exist for polish/readability (`archive/repolish-<timestamp>
 
 The active profile lives in `profiles/hp-fanfic/`: a `manifest.json` plus one Markdown
 rule file per stage (`translation`, `polish`, `proofread`, `prescan_digest`,
-`story_bible`, `book_review`). All model-calling tools compose prompts from the profile,
-so HP-specific rules are defined once.
+`story_bible`, `book_review`). Translation, polish, review and prescan (digest and
+story bible) compose prompts from the profile, so HP-specific rules are defined once;
+the generic style/synopsis prompts do not have a profile section.
 
 Resolution order: `MALFOID_PROFILE` → `profile` in `meta.json` → `hp-fanfic`.
 

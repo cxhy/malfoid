@@ -84,10 +84,11 @@ the default `hp-fanfic`.
 | `ingest_book_v2.py` | create a series/book and ingest source files into chapter state; records `covered_chapters` for range markers, keeps standalone `---` as separator segments and records source offsets |
 | `txt_convert.py` | convert chapter-numbered TXT into Markdown + `meta.json` |
 | `translate_book_v2.py` | translate pending segments and polish them end-to-end; saves per batch, `--max-seconds` stops gracefully; uses the merged series + book glossary and the configured polish skill in light-edit mode; reports uncovered source proper nouns before translating |
-| `prescan_book.py` | per-book prescan CLI: parallel digests, style/synopsis/bible |
+| `prescan_book.py` | per-book prescan CLI: parallel digests, style/synopsis/bible; composes digest and bible prompts from the active profile and binds caches to profile, rules and model identity |
 | `book_state.py` | series root, book sub-work, and global/series/book glossary resolution |
 | `sync_glossary.py` | merge global + series into book copies; `--merge-back` merges book-local terms into the series master (never the global table) |
 | `segment_state.py` | source parsing with hard blank-line/scene-separator boundaries, line-aware long-segment splitting, source offsets, chapter/segment state, Markdown rendering (single-newline source lines become paragraph breaks in translated output), deterministic chapter headings |
+| `atomic_io.py` | atomic state publication: exclusive same-directory temporary file, flush/fsync, `os.replace`; a failed write keeps the previous file |
 | `token_budget.py` | shared deterministic token estimator |
 | `model_api.py` | local OpenAI-compatible model endpoint |
 | `profile_rules.py` | resolve the active profile and compose stage rules |

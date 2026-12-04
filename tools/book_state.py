@@ -12,6 +12,8 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 
+import atomic_io
+
 SERIES_FILE = "series.json"
 SERIES_GLOSSARY = "glossary.json"
 SERIES_BIBLE = "story_bible.md"
@@ -44,8 +46,9 @@ def _read_json(path: Path) -> dict:
 
 
 def _write_json(path: Path, data: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    atomic_io.write_text(
+        path, json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
 
 
 def empty_glossary() -> dict:
@@ -234,9 +237,7 @@ def merge_master_into_book(book_terms: list[dict], master_terms: list[dict]) -> 
 def copy_glossary_to_book(root: Path, number: int) -> Path:
     book = resolve_book(root, number)
     master = _load_master(root)
-    master_terms, _ = merge_global_series(
-        load_global_terms(root), list(master.get("terms") or [])
-    )
+    master_terms, _ = merge_global_series(load_global_terms(root), list(master.get("terms") or []))
     dest = _book_glossary_path(book)
     if dest.is_file():
         book_glossary = _read_json(dest)
@@ -327,9 +328,7 @@ def merge_global_series(
             if override:
                 target["target"] = series_target
             else:
-                conflicts.append(
-                    {"id": key, "global": global_target, "series": series_target}
-                )
+                conflicts.append({"id": key, "global": global_target, "series": series_target})
         if override:
             for field in ("source", "target"):
                 if term.get(field):
@@ -539,9 +538,7 @@ def merge_glossary_back(root: Path, number: int) -> dict:
                     target["target"] = book_target
                     changed = True
                 elif book_target != series_target:
-                    conflicts.append(
-                        {"id": key, "master": series_target, "book": book_target}
-                    )
+                    conflicts.append({"id": key, "master": series_target, "book": book_target})
             if not target.get("source") and term.get("source"):
                 target["source"] = term["source"]
                 changed = True
@@ -555,9 +552,7 @@ def merge_glossary_back(root: Path, number: int) -> dict:
             global_target = global_term.get("target") or ""
             book_target = term.get("target") or ""
             if book_target and global_target and book_target != global_target:
-                conflicts.append(
-                    {"id": key, "global": global_target, "book": book_target}
-                )
+                conflicts.append({"id": key, "global": global_target, "book": book_target})
                 continue
             if _has_extra_fields(term, global_term):
                 new_term = dict(term)

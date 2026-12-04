@@ -13,13 +13,16 @@ Preview translation skips prescan: use :func:`should_prescan` with
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+import atomic_io
 import book_state
+import profile_rules
 import segment_state
 from model_client import ask_text
 
@@ -65,8 +68,10 @@ def digests_dir(book_dir: Path) -> Path:
     return prescan_dir(book_dir) / DIGESTS_DIR
 
 
-def digest_cache_path(book_dir: Path, source_hash: str) -> Path:
-    return digests_dir(book_dir) / f"{source_hash}.md"
+def digest_cache_path(book_dir: Path, source_hash: str, identity: str = "") -> Path:
+    """Return the digest cache path for one source hash and cache identity."""
+    suffix = f"-{identity}" if identity else ""
+    return digests_dir(book_dir) / f"{source_hash}{suffix}.md"
 
 
 def chapter_digest_path(book_dir: Path, number: int | float) -> Path:
@@ -162,15 +167,15 @@ def _cached_digest(path: Path) -> str | None:
     return text or None
 
 
-def plan_digests(book_dir: Path) -> list[dict]:
-    """Plan one digest per chapter and mark cache hits by source hash."""
+def plan_digests(book_dir: Path, identity: str = "", digest_rules: str = "") -> list[dict]:
+    """Plan one digest per chapter and mark cache hits by source hash and identity."""
     _require_ready(book_dir)
     meta = _read_meta(book_dir)
     plan: list[dict] = []
     for number in _meta_chapter_numbers(meta):
         chapter = segment_state.load_chapter(segment_state.chapter_path(book_dir, number))
         source_hash = chapter_source_hash(chapter)
-        cache_path = digest_cache_path(book_dir, source_hash)
+        cache_path = digest_cache_path(book_dir, source_hash, identity)
         chapter_number = segment_state.chapter_number(chapter.get("chapter") or number)
         plan.append(
             {
@@ -180,6 +185,7 @@ def plan_digests(book_dir: Path) -> list[dict]:
                 "source_text": chapter_source_text(chapter),
                 "cache_path": cache_path,
                 "chapter_path": chapter_digest_path(book_dir, chapter_number),
+                "rules": digest_rules,
                 "cached": _cached_digest(cache_path) is not None,
             }
         )
@@ -194,13 +200,16 @@ def _ask(client: object, prompt: str) -> str:
 
 
 def _digest_prompt(entry: dict) -> str:
+    rules = entry.get("rules") or ""
+    rules_block = f"{rules}\n\n" if rules else ""
     return (
         f"{DIGEST_TASK}\n"
         "Write a compact digest of this chapter for a translator's book prescan. "
         "Cover plot, character states, setting, recurring terms and tone. "
         "Do not translate or rewrite the chapter.\n"
         f"Chapter: {entry['title']}\n"
-        f"Number: {entry['chapter']}\n\n"
+        f"Number: {entry['chapter']}\n"
+        f"{rules_block}\n"
         f"{entry['source_text']}"
     )
 
@@ -208,20 +217,25 @@ def _digest_prompt(entry: dict) -> str:
 def _generate_digest(client: object, entry: dict) -> tuple[str, str]:
     digest = _ask(client, _digest_prompt(entry))
     cache_path = entry["cache_path"]
-    cache_path.parent.mkdir(parents=True, exist_ok=True)
-    cache_path.write_text(digest + "\n", encoding="utf-8")
+    atomic_io.write_text(cache_path, digest + "\n", encoding="utf-8")
     chapter_path = entry.get("chapter_path")
     if chapter_path is not None:
-        chapter_path.parent.mkdir(parents=True, exist_ok=True)
-        chapter_path.write_text(digest + "\n", encoding="utf-8")
+        atomic_io.write_text(chapter_path, digest + "\n", encoding="utf-8")
     return entry["source_hash"], digest
 
 
-def run_digests(book_dir: Path, client: object, workers: int = DEFAULT_WORKERS) -> list[dict]:
+def run_digests(
+    book_dir: Path,
+    client: object,
+    workers: int = DEFAULT_WORKERS,
+    *,
+    identity: str = "",
+    digest_rules: str = "",
+) -> list[dict]:
     """Generate or reuse chapter digests, returning them in chapter order."""
     if workers < 1:
         raise ValueError("workers must be at least 1")
-    entries = plan_digests(book_dir)
+    entries = plan_digests(book_dir, identity, digest_rules)
 
     pending: dict[str, dict] = {}
     for entry in entries:
@@ -230,8 +244,7 @@ def run_digests(book_dir: Path, client: object, workers: int = DEFAULT_WORKERS) 
             entry["generated"] = False
             chapter_path = entry.get("chapter_path")
             if chapter_path is not None:
-                chapter_path.parent.mkdir(parents=True, exist_ok=True)
-                chapter_path.write_text(entry["digest"] + "\n", encoding="utf-8")
+                atomic_io.write_text(chapter_path, entry["digest"] + "\n", encoding="utf-8")
         elif entry["source_hash"] not in pending:
             pending[entry["source_hash"]] = entry
 
@@ -265,8 +278,7 @@ def _book_title(book_dir: Path) -> str:
 
 
 def _write_artifact(path: Path, title: str, body: str) -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(f"# {title}\n\n{body.strip()}\n", encoding="utf-8")
+    atomic_io.write_text(path, f"# {title}\n\n{body.strip()}\n", encoding="utf-8")
     return path
 
 
@@ -280,9 +292,31 @@ def _ask_cached(client: object, cache_path: Path, prompt: str) -> str:
         if cached:
             return cached
     text = _ask(client, prompt)
-    cache_path.parent.mkdir(parents=True, exist_ok=True)
-    cache_path.write_text(text + "\n", encoding="utf-8")
+    atomic_io.write_text(cache_path, text + "\n", encoding="utf-8")
     return text
+
+
+PRESCAN_CACHE_VERSION = 2
+
+
+def prescan_identity(
+    book_dir: Path,
+    base: str = "",
+    digest_rules: str = "",
+    bible_rules: str = "",
+) -> str:
+    """Bind cached prescan work to the prompt, profile and model identity."""
+    manifest = profile_rules.load_profile(work_dir=book_dir)
+    payload = [
+        PRESCAN_CACHE_VERSION,
+        manifest.get("id"),
+        manifest.get("version"),
+        base,
+        segment_state.source_hash(digest_rules),
+        segment_state.source_hash(bible_rules),
+    ]
+    encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()[:16]
 
 
 def run_prescan(
@@ -290,23 +324,34 @@ def run_prescan(
     client: object,
     workers: int = DEFAULT_WORKERS,
     series_root: Path | None = None,
+    cache_identity: str = "",
 ) -> PrescanResult:
     """Build digests, style brief, synopsis and book bible for a complete book.
+
+    ``cache_identity`` is the caller-supplied model/effort identity. It is
+    combined with the profile version and rule text, so a prompt or model change
+    does not reuse stale artifacts.
 
     When ``series_root`` is given the finished book bible is merged into the
     series-level bible immediately.
     """
     _require_ready(book_dir)
     book_state.sync_glossary(book_dir)
-    digests = run_digests(book_dir, client, workers=workers)
+    digest_rules = profile_rules.section("prescan_digest", work_dir=book_dir)
+    bible_rules = profile_rules.section("story_bible", work_dir=book_dir)
+    identity = prescan_identity(book_dir, cache_identity, digest_rules, bible_rules)
+    digests = run_digests(
+        book_dir, client, workers=workers, identity=identity, digest_rules=digest_rules
+    )
     context = _digest_context(digests)
     title = _book_title(book_dir)
     context_hash = segment_state.source_hash(context)
     cache_dir = prescan_dir(book_dir) / "cache"
+    suffix = f"-{identity}"
 
     style = _ask_cached(
         client,
-        cache_dir / f"{context_hash}-style.md",
+        cache_dir / f"{context_hash}{suffix}-style.md",
         f"{STYLE_BRIEF_TASK}\n"
         "Describe the book's style for a translator: register, rhythm, "
         "sentence length, dialogue habits, recurring imagery and tone.\n\n"
@@ -314,7 +359,7 @@ def run_prescan(
     )
     synopsis = _ask_cached(
         client,
-        cache_dir / f"{context_hash}-synopsis.md",
+        cache_dir / f"{context_hash}{suffix}-synopsis.md",
         f"{SYNOPSIS_TASK}\n"
         "Write a book synopsis for a translator: plot order, turning points, "
         "ending state and relationships. Do not import canon events.\n\n"
@@ -322,10 +367,11 @@ def run_prescan(
     )
     bible = _ask_cached(
         client,
-        cache_dir / f"{context_hash}-bible.md",
+        cache_dir / f"{context_hash}{suffix}-bible.md",
         f"{STORY_BIBLE_TASK}\n"
         "Write a book story bible for a translator: characters, names, pronouns, "
         "settings, timeline, AU rules and canon divergences.\n\n"
+        f"{bible_rules}\n\n"
         f"{_merge_context(context)}",
     )
 
@@ -375,7 +421,7 @@ def merge_story_bible(series_root: Path, book_dir: Path) -> Path:
         merged = existing.rstrip() + "\n\n" + block
     if not merged.endswith("\n"):
         merged += "\n"
-    series_path.write_text(merged, encoding="utf-8")
+    atomic_io.write_text(series_path, merged, encoding="utf-8")
     return series_path
 
 
@@ -403,6 +449,7 @@ def main() -> None:
         client,
         workers=args.workers,
         series_root=args.series_root,
+        cache_identity=f"{args.model}|{args.effort}|{args.max_tokens}",
     )
     print(
         json.dumps(
