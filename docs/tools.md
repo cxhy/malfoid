@@ -91,7 +91,7 @@ the default `hp-fanfic`.
 | `token_budget.py` | shared deterministic token estimator |
 | `model_api.py` | local OpenAI-compatible model endpoint |
 | `profile_rules.py` | resolve the active profile and compose stage rules |
-| `preflight_model.py` | probe endpoint concurrency and recommend a worker count; review uses it when `--workers` is omitted |
+| `preflight_model.py` | probe endpoint concurrency (two-way and four-way, up to 4 workers) and recommend a worker count; review uses it when `--workers` is omitted |
 | `model_client.py` | callable/object client adapter |
 | `batch_translate.py` | translation batch protocol |
 | `polish_batch.py` | polish batch protocol with relevant glossary injection and skill light-edit rules |

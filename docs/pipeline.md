@@ -208,7 +208,8 @@ Output handling:
 Review defaults to effort `none`; low reasoning stalls large review blocks on the local
 model. The per-call timeout is `MALFOID_REVIEW_TIMEOUT` (default 900s). When `--workers`
 is omitted, the runner probes the endpoint with `preflight_model.py`; the local endpoint
-is usually serial.
+supports up to four concurrent requests, so the probe can recommend up to 4 workers
+based on measured throughput gain.
 
 Chapter-scoped reports go under `translation/review/ch-NN` (multiple chapters use
 `ch-08-ch-09`); `--limit-blocks 1` writes a smoke report under `.../smoke` so prompt
@@ -430,9 +431,11 @@ Effort defaults:
 - post-review fix: `low`;
 - readability calibration/pass: `medium` by default (a reader-facing judgement).
 
-Run `tools/preflight_model.py` before parallel work. It measures one concurrent pair
-against two sequential calls and recommends a worker count; the local endpoint is
-usually serial.
+Run `tools/preflight_model.py` before parallel work. It measures two-way and four-way
+concurrency against the same number of sequential calls and recommends 4, 2 or 1 worker;
+the endpoint supports at most four concurrent requests, and the probe never recommends
+more. Only stages with a worker pool (prescan digests and review blocks) use the
+recommendation; translation, polish, fix and readability run batches serially.
 
 ## 11. Reasoning budget and overflow recovery
 
