@@ -32,6 +32,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+import atomic_io
 import book_lock
 
 MARKER = re.compile(r"^\s*===\s*(.*?)\s*===\s*$")
@@ -147,9 +148,7 @@ def convert(
         "chapter_count": len(chapter_records),
         "word_count": sum(c["words"] for c in chapter_records),
     }
-    (work_dir / "meta.json").write_text(
-        json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    atomic_io.write_json(work_dir / "meta.json", meta)
     return work_dir
 
 

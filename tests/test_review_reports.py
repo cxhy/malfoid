@@ -318,55 +318,7 @@ def test_review_reports_stay_advisory_and_do_not_touch_formal_text(tmp_path: Pat
     assert report["advisory"] is True
 
 
-def test_read_report_reads_a_v2_json_report(tmp_path: Path) -> None:
-    book = tmp_path / "book"
-    review_reports.write_review_reports(book, [_review(indices=[0], issues=[])])
-    report = review_reports.read_report(review_reports.block_json_path(book, 0))
-    assert report["kind"] == "review-block"
-    assert report["verdict"] == "PASS"
-
-
-def test_read_report_reads_a_legacy_proofread_report(tmp_path: Path) -> None:
-    legacy = tmp_path / "proofread" / "chunk0001.md"
-    legacy.parent.mkdir(parents=True)
-    legacy.write_text(
-        "## 严重\n\n- 【误译】译文：“甲”｜原文：“A”｜建议：改为“乙”\n\n"
-        "## 一般\n\n- 【术语】译文：“丙”｜原文：“C”｜建议：改为“丁”\n\n"
-        "结论：FAIL\n",
-        encoding="utf-8",
-    )
-
-    report = review_reports.read_report(legacy)
-    assert report["kind"] == "legacy-proofread"
-    assert report["verdict"] == "FAIL"
-    assert report["issues"] == 2
-    assert report["complete"] is True
-    assert "结论：FAIL" in report["raw"]
-
-    passing = tmp_path / "proofread" / "chunk0002.md"
-    passing.write_text("结论：PASS\n", encoding="utf-8")
-    assert review_reports.read_report(passing)["verdict"] == "PASS"
-
-
-def test_read_legacy_summary_remains_readable(tmp_path: Path) -> None:
-    summary = tmp_path / "proofread" / "summary.md"
-    summary.parent.mkdir(parents=True)
-    summary.write_text(
-        "# 校对汇总 1–2\n\n"
-        "| chunk | 结论 | 问题数 |\n"
-        "|---|---|---|\n"
-        "| chunk0001 | FAIL | 2 |\n"
-        "| chunk0002 | PASS | 0 |\n",
-        encoding="utf-8",
-    )
-    report = review_reports.read_legacy_summary(summary)
-    assert report["kind"] == "legacy-proofread-summary"
-    assert report["counts"] == {"FAIL": 1, "PASS": 1}
-    assert [block["chunk"] for block in report["blocks"]] == ["chunk0001", "chunk0002"]
-    assert [block["issues"] for block in report["blocks"]] == [2, 0]
-
-
-def test_legacy_proofread_reports_survive_review_report_writes(tmp_path: Path) -> None:
+def test_review_report_writes_do_not_touch_legacy_proofread(tmp_path: Path) -> None:
     book = tmp_path / "book"
     legacy = book / "translation" / "proofread" / "chunk0001.md"
     legacy.parent.mkdir(parents=True)
@@ -376,7 +328,6 @@ def test_legacy_proofread_reports_survive_review_report_writes(tmp_path: Path) -
     review_reports.write_review_reports(book, [_review(indices=[0], issues=[])])
 
     assert legacy.read_bytes() == before
-    assert review_reports.read_report(legacy)["verdict"] == "PASS"
     assert review_reports.review_dir(book) == book / "translation" / "review"
 
 

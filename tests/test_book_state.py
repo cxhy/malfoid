@@ -304,21 +304,21 @@ def _series_with_global(tmp_path: Path, global_terms: list[dict]) -> Path:
 
 
 def test_global_terms_fill_series_and_book(tmp_path: Path) -> None:
-    root = _series_with_global(
-        tmp_path, [_term("Harry Potter", "哈利·波特", aliases=["Harry"])]
-    )
+    root = _series_with_global(tmp_path, [_term("Harry Potter", "哈利·波特", aliases=["Harry"])])
     book = book_state.resolve_book(root, 1)
     terms = book_state.load_glossary_terms(book)
     by_id = {term["id"]: term for term in terms}
     assert by_id["Harry Potter"]["target"] == "哈利·波特"
     synced = json.loads((book / "work_temp" / "glossary.json").read_text(encoding="utf-8"))
+    assert synced["terms"] == []
+
+    book_state.sync_glossary(book)
+    synced = json.loads((book / "work_temp" / "glossary.json").read_text(encoding="utf-8"))
     assert {term["id"] for term in synced["terms"]} == {"Harry Potter"}
 
 
 def test_series_cannot_override_global_without_flag(tmp_path: Path) -> None:
-    root = _series_with_global(
-        tmp_path, [_term("Hospital Wing", "校医院")]
-    )
+    root = _series_with_global(tmp_path, [_term("Hospital Wing", "校医院")])
     _write(
         root / "glossary.json",
         _glossary(_term("Hospital Wing", "医疗翼")),
@@ -330,9 +330,7 @@ def test_series_cannot_override_global_without_flag(tmp_path: Path) -> None:
 
 
 def test_series_can_override_global_with_flag(tmp_path: Path) -> None:
-    root = _series_with_global(
-        tmp_path, [_term("Hospital Wing", "校医院")]
-    )
+    root = _series_with_global(tmp_path, [_term("Hospital Wing", "校医院")])
     _write(
         root / "glossary.json",
         _glossary(_term("Hospital Wing", "医疗翼", override_global=True)),

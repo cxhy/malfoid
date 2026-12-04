@@ -23,6 +23,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+import atomic_io
 import book_lock
 from bs4 import BeautifulSoup
 from bs4.element import NavigableString, Tag
@@ -293,9 +294,7 @@ def convert(html_path: Path, root: Path, force: bool = False) -> Path:
     meta["chapters"] = chapter_records
     meta["chapter_count"] = len(chapter_records)
     meta["word_count"] = sum(c["words"] for c in chapter_records)
-    (work_dir / "meta.json").write_text(
-        json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    atomic_io.write_json(work_dir / "meta.json", meta)
     return work_dir
 
 

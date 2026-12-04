@@ -67,6 +67,7 @@ def repolish_book(
 ) -> dict[str, Any]:
     book_dir = Path(book_dir)
     rules = profile_rules.section_with_skill("polish", mode="轻改", work_dir=book_dir)
+    book_state.sync_glossary(book_dir)
     glossary = book_state.load_glossary_terms(book_dir)
     paths = _chapter_paths(book_dir, chapters)
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")

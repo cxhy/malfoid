@@ -27,7 +27,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import json
 import posixpath
 import re
 import shutil
@@ -37,6 +36,7 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+import atomic_io
 import book_lock
 from ao3_convert import inline
 from bs4 import BeautifulSoup, XMLParsedAsHTMLWarning
@@ -352,9 +352,7 @@ def convert(
         "chapter_count": len(chapter_records),
         "word_count": sum(record["words"] for record in chapter_records),
     }
-    (output / "meta.json").write_text(
-        json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    atomic_io.write_json(output / "meta.json", meta)
     return output
 
 

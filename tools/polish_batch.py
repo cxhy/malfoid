@@ -13,6 +13,7 @@ from __future__ import annotations
 import re
 from typing import Any, Callable
 
+import glossary_render
 from batch_translate import (
     DEFAULT_BATCH_BUDGET,
     MAX_PROTOCOL_RETRIES,
@@ -58,9 +59,7 @@ def _quote_signature(text: str) -> tuple[int, int, bool, bool]:
     )
 
 
-def _preserves_quote_boundaries(
-    original: str, polished: str, source: str | None = None
-) -> bool:
+def _preserves_quote_boundaries(original: str, polished: str, source: str | None = None) -> bool:
     """Keep the original quote layout, including segments split mid-dialogue.
 
     A segment can begin with the closing quote of the previous segment or end
@@ -87,9 +86,7 @@ def _preserves_separators(original: str, polished: str) -> bool:
     return original.count("---") == polished.count("---")
 
 
-def _preserves_structure(
-    original: str, polished: str, source: str | None = None
-) -> bool:
+def _preserves_structure(original: str, polished: str, source: str | None = None) -> bool:
     return (
         _preserves_paragraph_breaks(original, polished)
         and _preserves_quote_boundaries(original, polished, source)
@@ -126,27 +123,15 @@ def _rule_lines(rules: str | None) -> list[str]:
     return ["Polish rules:", rules.strip(), ""]
 
 
-def _glossary_lines(
-    segments: list[dict[str, Any]], glossary_terms: list[Any] | None
-) -> list[str]:
+def _glossary_lines(segments: list[dict[str, Any]], glossary_terms: list[Any] | None) -> list[str]:
     terms = relevant_glossary_terms(segments, glossary_terms)
     if not terms:
         return []
     lines = ["Glossary (keep these canonical targets):"]
     for term in terms:
-        if not isinstance(term, dict):
-            continue
-        source = str(term.get("source") or term.get("id") or "")
-        target = str(term.get("target") or "")
-        if not source and not target:
-            continue
-        line = f"- {source}"
-        if target:
-            line += f" => {target}"
-        aliases = [str(alias) for alias in term.get("aliases") or [] if str(alias).strip()]
-        if aliases:
-            line += f" (aliases: {', '.join(aliases)})"
-        lines.append(line)
+        line = glossary_render.term_line(term)
+        if line:
+            lines.append(line)
     lines.append("")
     return lines
 
@@ -256,14 +241,14 @@ def _fallback(
             targets = validate_polish_output(
                 call_client(
                     client,
-                    build_single_polish_prompt(
-                        segment, rules=rules, glossary_terms=glossary_terms
-                    ),
+                    build_single_polish_prompt(segment, rules=rules, glossary_terms=glossary_terms),
                 ),
                 1,
             )
             targets[0] = _normalize_paragraph_shape(segment.get("target") or "", targets[0])
-            if not _preserves_structure(segment.get("target") or "", targets[0], segment.get("source")):
+            if not _preserves_structure(
+                segment.get("target") or "", targets[0], segment.get("source")
+            ):
                 raise ValueError("polished target changed segment structure")
         except Exception as exc:
             results.append(
@@ -333,9 +318,7 @@ def polish_batch(
                 targets = validate_polish_output(
                     call_client(
                         client,
-                        build_polish_prompt(
-                            batch, rules=rules, glossary_terms=glossary_terms
-                        ),
+                        build_polish_prompt(batch, rules=rules, glossary_terms=glossary_terms),
                     ),
                     len(batch),
                 )

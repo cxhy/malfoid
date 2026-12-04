@@ -7,45 +7,21 @@ no candidate is confirmed or unresolved, and no conflict needs a human decision.
 
 The report layer is advisory. It reads structured review block results and
 evidence/arbitration results through their public interfaces, writes reports and
-recommendations, and never edits formal text. Legacy proofread reports under
-``translation/proofread`` remain readable through :func:`read_report`,
-:func:`read_legacy_proofread` and :func:`read_legacy_summary`.
+recommendations, and never edits formal text.
 """
 
 from __future__ import annotations
 
-import json
-import re
 from pathlib import Path
 from typing import Any
 
+import atomic_io
 import segment_state
 
 REVIEW_DIR = "review"
 REPORT_VERSION = 1
 PASS = "PASS"
 FAIL = "FAIL"
-
-_LEGACY_VERDICT_RE = re.compile(r"结论[:：]\s*(PASS|FAIL)")
-
-
-def _legacy_verdict(path: Path) -> str:
-    if not path.is_file():
-        return "MISSING"
-    match = _LEGACY_VERDICT_RE.search(path.read_text(encoding="utf-8"))
-    return match.group(1) if match else "UNKNOWN"
-
-
-def _legacy_issue_count(path: Path) -> int:
-    if not path.is_file():
-        return 0
-    return len(re.findall(r"(?m)^- 【[^】]*】", path.read_text(encoding="utf-8")))
-
-
-_LEGACY_ROW_RE = re.compile(
-    r"^\|\s*([^|]+?)\s*\|\s*(PASS|FAIL|UNKNOWN|MISSING)\s*\|\s*(\d+)\s*\|",
-    re.MULTILINE,
-)
 
 
 def review_dir(book_dir: Path) -> Path:
@@ -418,7 +394,7 @@ def write_block_report(
     json_path = block_json_path(book_dir, block_index, report_dir)
     markdown_path = block_markdown_path(book_dir, block_index, report_dir)
     json_path.parent.mkdir(parents=True, exist_ok=True)
-    json_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    atomic_io.write_json(json_path, report)
     markdown_path.write_text(render_block_markdown(report), encoding="utf-8")
     return json_path, markdown_path
 
@@ -587,77 +563,8 @@ def write_review_reports(
         reports.append(report)
 
     summary = build_summary(reports)
-    summary_json_path(book_dir, report_dir).write_text(
-        json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    atomic_io.write_json(summary_json_path(book_dir, report_dir), summary)
     summary_markdown_path(book_dir, report_dir).write_text(
         render_summary_markdown(summary), encoding="utf-8"
     )
     return summary
-
-
-def read_legacy_proofread(path: Path) -> dict[str, Any]:
-    """Read one legacy proofread Markdown report without modifying it."""
-    path = Path(path)
-    if not path.is_file():
-        return {
-            "kind": "legacy-proofread",
-            "path": str(path),
-            "verdict": "MISSING",
-            "issues": 0,
-            "complete": False,
-            "raw": "",
-        }
-    text = path.read_text(encoding="utf-8")
-    verdict = _legacy_verdict(path)
-    return {
-        "kind": "legacy-proofread",
-        "path": str(path),
-        "verdict": verdict,
-        "issues": _legacy_issue_count(path),
-        "complete": verdict in {PASS, FAIL},
-        "raw": text,
-    }
-
-
-def read_legacy_summary(path: Path) -> dict[str, Any]:
-    """Read a legacy proofread summary table without modifying it."""
-    path = Path(path)
-    text = path.read_text(encoding="utf-8") if path.is_file() else ""
-    blocks: list[dict[str, Any]] = []
-    counts: dict[str, int] = {}
-    for match in _LEGACY_ROW_RE.finditer(text):
-        chunk = match.group(1).strip()
-        if chunk.lower() == "chunk":
-            continue
-        verdict = match.group(2)
-        blocks.append(
-            {
-                "chunk": chunk,
-                "verdict": verdict,
-                "issues": int(match.group(3)),
-            }
-        )
-        counts[verdict] = counts.get(verdict, 0) + 1
-    return {
-        "kind": "legacy-proofread-summary",
-        "path": str(path),
-        "blocks": blocks,
-        "counts": counts,
-        "raw": text,
-    }
-
-
-def read_report(path: Path) -> dict[str, Any]:
-    """Read a v2 JSON report or a legacy proofread Markdown report.
-
-    JSON reports are returned as stored. Markdown reports are normalized into the
-    legacy record shape so completed works stay readable beside v2 artifacts.
-    """
-    path = Path(path)
-    if path.suffix.lower() == ".json":
-        data = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(data, dict):
-            raise ValueError(f"review report is not a JSON object: {path}")
-        return data
-    return read_legacy_proofread(path)

@@ -76,9 +76,7 @@ def test_possible_missing_scene_tail_is_a_warning(tmp_path: Path) -> None:
         [_segment(1, source, "只翻译了前半段。" * 5)],
     )
     report = translation_coverage.coverage_report(book)
-    assert any(
-        item["kind"] == "possible_missing_scene_tail" for item in report["warnings"]
-    )
+    assert any(item["kind"] == "possible_missing_scene_tail" for item in report["warnings"])
     assert report["ok"] is True
 
 
@@ -96,9 +94,7 @@ def test_scene_tail_sentence_density_suppresses_false_positive(tmp_path: Path) -
     target = ("前半段。" * 5) + "\n" + ("尾段句子。" * 10)
     book = _book(tmp_path, [_segment(1, source, target)])
     report = translation_coverage.coverage_report(book)
-    assert not any(
-        item["kind"] == "possible_missing_scene_tail" for item in report["warnings"]
-    )
+    assert not any(item["kind"] == "possible_missing_scene_tail" for item in report["warnings"])
 
 
 def test_scene_tail_sentence_collapse_is_a_warning(tmp_path: Path) -> None:
@@ -106,9 +102,7 @@ def test_scene_tail_sentence_collapse_is_a_warning(tmp_path: Path) -> None:
     target = "只翻译了前半段。" * 5
     book = _book(tmp_path, [_segment(1, source, target)])
     report = translation_coverage.coverage_report(book)
-    assert any(
-        item["kind"] == "possible_missing_scene_tail" for item in report["warnings"]
-    )
+    assert any(item["kind"] == "possible_missing_scene_tail" for item in report["warnings"])
 
 
 def test_coverage_report_can_limit_to_selected_chapters(tmp_path: Path) -> None:

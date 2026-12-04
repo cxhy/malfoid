@@ -234,7 +234,9 @@ def test_validate_fix_accepts_a_source_based_correction_for_a_partial_target() -
         'madly, heard Uncle Vernon coming into the hall, calling, "Dudley must have '
         'left his television on again, the little tyke!"'
     )
-    target = fix_review_issues.FixTarget(2, 67, source, "“达力肯定又开着电视忘了关，这小淘气！”", [])
+    target = fix_review_issues.FixTarget(
+        2, 67, source, "“达力肯定又开着电视忘了关，这小淘气！”", []
+    )
     fixed = (
         "楼下突然一片寂静。两秒后，哈利心脏狂跳，听见弗农姨父走进门厅，喊道："
         "“达力肯定又开着电视忘了关，这小淘气！”"
@@ -337,9 +339,10 @@ def test_classify_issue_infers_category_and_severity() -> None:
     assert fix_review_issues.classify_issue(
         {"message": "原文漏译了一句。", "proposal": "补全。"}
     ) == ("omission", "high")
-    assert fix_review_issues.classify_issue(
-        {"message": "称呼漂移。", "proposal": "统一。"}
-    ) == ("consistency", "medium")
+    assert fix_review_issues.classify_issue({"message": "称呼漂移。", "proposal": "统一。"}) == (
+        "consistency",
+        "medium",
+    )
     assert fix_review_issues.classify_issue(
         {"message": "句子节奏偏慢。", "proposal": "调整。"}
     ) == ("style", "low")
@@ -386,9 +389,7 @@ def test_collect_targets_records_the_review_time_target(tmp_path: Path) -> None:
         "severity": "high",
     }
     record = _evidence(issue, "confirmed")
-    record["evidence"] = [
-        {"chapter": 1, "segment_index": 0, "target": "审查时的旧译文。"}
-    ]
+    record["evidence"] = [{"chapter": 1, "segment_index": 0, "target": "审查时的旧译文。"}]
     (review_dir / "block-001.json").write_text(
         json.dumps(_review_report([issue], [record]), ensure_ascii=False), encoding="utf-8"
     )
@@ -453,9 +454,7 @@ def test_collect_targets_allows_low_severity_glossary_variant(tmp_path: Path) ->
             "forbidden_targets": ["利维科", "利维科斯"],
         }
     ]
-    targets, skipped = fix_review_issues.collect_targets(
-        review_dir, glossary_terms=glossary
-    )
+    targets, skipped = fix_review_issues.collect_targets(review_dir, glossary_terms=glossary)
     assert len(targets) == 1
     assert targets[0].issues[0]["glossary_variant"] == "利维科"
     assert skipped == []
@@ -475,9 +474,7 @@ def test_collect_targets_still_skips_low_severity_without_glossary_variant(
         "severity": "low",
     }
     record = _evidence(issue, "confirmed")
-    record["evidence"] = [
-        {"chapter": 1, "segment_index": 0, "target": "马尔福等待着。"}
-    ]
+    record["evidence"] = [{"chapter": 1, "segment_index": 0, "target": "马尔福等待着。"}]
     (review_dir / "block-001.json").write_text(
         json.dumps(_review_report([issue], [record]), ensure_ascii=False),
         encoding="utf-8",
@@ -543,13 +540,9 @@ def test_validate_fix_respects_forbidden_source_scope() -> None:
             "forbidden_source_scoped": True,
         }
     ]
-    unrelated = fix_review_issues.FixTarget(
-        1, 0, "The hall was empty.", "大厅空着。", []
-    )
+    unrelated = fix_review_issues.FixTarget(1, 0, "The hall was empty.", "大厅空着。", [])
     fix_review_issues.validate_fix(unrelated, "大厅空着。", glossary)
-    related = fix_review_issues.FixTarget(
-        1, 1, "The Great Hall was empty.", "大厅空着。", []
-    )
+    related = fix_review_issues.FixTarget(1, 1, "The Great Hall was empty.", "大厅空着。", [])
     with pytest.raises(ValueError, match="forbidden variant"):
         fix_review_issues.validate_fix(related, "大厅空着。", glossary)
 

@@ -276,9 +276,7 @@ def test_write_delivery_merges_book_terms_back_and_syncs_series(tmp_path: Path) 
     assert result.glossary_merge["merge"]["added"] == 1
     series = json.loads((root / "glossary.json").read_text(encoding="utf-8"))
     assert "Local Term" in {term["id"] for term in series["terms"]}
-    synced = json.loads(
-        (second / "work_temp" / "glossary.json").read_text(encoding="utf-8")
-    )
+    synced = json.loads((second / "work_temp" / "glossary.json").read_text(encoding="utf-8"))
     assert "Local Term" in {term["id"] for term in synced["terms"]}
 
 

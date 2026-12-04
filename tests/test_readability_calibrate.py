@@ -56,10 +56,7 @@ def test_windows_do_not_cross_separator() -> None:
 
 
 def test_dialogue_window_allows_more_paragraphs() -> None:
-    segments = [
-        _segment(index, f"“第{index}句。”", f"“第{index}句。”")
-        for index in range(14)
-    ]
+    segments = [_segment(index, f"“第{index}句。”", f"“第{index}句。”") for index in range(14)]
     windows = readability.build_windows(readability.build_paragraph_items(_chapter(segments)))
     assert len(windows) == 1
     assert windows[0]["dialogue"] is True

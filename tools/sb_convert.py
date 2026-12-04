@@ -30,13 +30,13 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import json
 import re
 import shutil
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+import atomic_io
 import book_lock
 
 CHAPTER_MARKER = re.compile(r"^\s*第\s*(\d+)\s*章[\s　]*(.*?)\s*$")
@@ -153,9 +153,7 @@ def convert(input_path: Path, out_dir: Path, force: bool = False) -> dict:
         "input": str(input_path),
         "chapters": records,
     }
-    (out_dir / "manifest.json").write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    atomic_io.write_json(out_dir / "manifest.json", manifest)
     return manifest
 
 

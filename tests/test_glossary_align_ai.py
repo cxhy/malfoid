@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import align_glossary
 import book_state
 import glossary_align_ai
 import pytest
@@ -327,9 +326,7 @@ def test_apply_alias_to_book_only_term(tmp_path: Path) -> None:
     book = book_state.resolve_book(root, 1)
     book_glossary = book / "work_temp" / "glossary.json"
     data = json.loads(book_glossary.read_text(encoding="utf-8"))
-    data.setdefault("terms", []).append(
-        _term("Zorba", "Zorba", "佐巴", aliases=["Zorb"])
-    )
+    data.setdefault("terms", []).append(_term("Zorba", "Zorba", "佐巴", aliases=["Zorb"]))
     book_glossary.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
 
     result = glossary_align_ai._apply(
@@ -391,7 +388,9 @@ def test_alias_resolution_rejects_ambiguous_normalized_matches() -> None:
 def test_alias_resolution_rejects_ambiguous_canonical_matches() -> None:
     terms = [
         _term("Ollivander", "Ollivander", "奥利凡德"),
-        _term("Garrick Ollivander", "Garrick Ollivander", "加里克·奥利凡德", aliases=["Ollivander"]),
+        _term(
+            "Garrick Ollivander", "Garrick Ollivander", "加里克·奥利凡德", aliases=["Ollivander"]
+        ),
     ]
     decision = {"canonical_forms": ["Ollivander"]}
     assert glossary_align_ai._resolve_alias_term_id("unknown-id", decision, terms) is None

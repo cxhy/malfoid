@@ -184,8 +184,7 @@ def test_reingest_reuses_targets_for_unchanged_segments(tmp_path: Path) -> None:
 
     updated_source = tmp_path / "updated.txt"
     updated_source.write_text(
-        "Ch 1\n\nOne stays.\n\nOne has changed.\n\n"
-        "Ch 2\n\nTwo stays.\n\nCh 3\n\nThree is new.\n",
+        "Ch 1\n\nOne stays.\n\nOne has changed.\n\nCh 2\n\nTwo stays.\n\nCh 3\n\nThree is new.\n",
         encoding="utf-8",
     )
     ingest_book_v2.ingest_book(

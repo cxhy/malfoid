@@ -31,6 +31,7 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+import atomic_io
 import book_lock
 from bs4 import BeautifulSoup
 
@@ -251,9 +252,7 @@ def convert(
             "word_count": sum(r["words"] for r in records),
         }
     )
-    (work_dir / "meta.json").write_text(
-        json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    atomic_io.write_json(work_dir / "meta.json", meta)
     return work_dir
 
 

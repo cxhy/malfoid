@@ -46,9 +46,7 @@ def _read_json(path: Path) -> dict:
 
 
 def _write_json(path: Path, data: dict) -> None:
-    atomic_io.write_text(
-        path, json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    atomic_io.write_json(path, data)
 
 
 def empty_glossary() -> dict:
@@ -420,8 +418,12 @@ def sync_glossary(book: Path) -> Path:
 
 
 def load_glossary_terms(book: Path) -> list[dict]:
-    """Load and synchronize the merged glossary for translation/review use."""
-    sync_glossary(book)
+    """Load the merged glossary without writing the book copy.
+
+    Entry points that own the book lock call :func:`sync_glossary` first; read-only
+    callers (review, verify, export) use the merged view directly so a shared lock
+    never writes state.
+    """
     return merged_glossary_terms(book)
 
 

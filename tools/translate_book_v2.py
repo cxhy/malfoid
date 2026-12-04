@@ -94,6 +94,7 @@ def translate_book(
     rerunning the same command continues from the saved state.
     """
     paths = _chapter_paths(book_dir, chapters)
+    book_state.sync_glossary(book_dir)
     terms = load_glossary_terms(book_dir)
     coverage = align_glossary.coverage_report(book_dir, terms, min_count=3)
     alignment: dict[str, Any] | None = None

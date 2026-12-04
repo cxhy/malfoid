@@ -125,9 +125,7 @@ def test_repolish_dry_run_skips_separator(tmp_path: Path) -> None:
 
 def test_repolish_chapter_paths_reject_unknown_or_empty_selection(tmp_path: Path) -> None:
     book = _book(tmp_path)
-    assert [path.name for path in repolish_book_v2._chapter_paths(book, None)] == [
-        "ch-01.json"
-    ]
+    assert [path.name for path in repolish_book_v2._chapter_paths(book, None)] == ["ch-01.json"]
     with pytest.raises(ValueError):
         repolish_book_v2._chapter_paths(book, [99])
     with pytest.raises(ValueError):
@@ -153,8 +151,6 @@ def test_repolish_book_rejects_bad_chapter_selection_before_model_calls(
     client = FakeClient([])
     for chapters in ([99], []):
         with pytest.raises(ValueError):
-            repolish_book_v2.repolish_book(
-                book, client, chapters=chapters, dry_run=True
-            )
+            repolish_book_v2.repolish_book(book, client, chapters=chapters, dry_run=True)
     assert client.prompts == []
     assert not (book / "archive").exists()

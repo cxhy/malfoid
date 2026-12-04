@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import atomic_io
 import book_lock
 import book_state
 import build_html
@@ -142,8 +143,7 @@ def _ensure_meta(book_dir: Path, title: str, author: str) -> None:
     meta = _read_meta(book_dir)
     meta["title"] = title
     meta["author"] = author
-    path = Path(book_dir) / "meta.json"
-    path.write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    atomic_io.write_json(Path(book_dir) / "meta.json", meta)
 
 
 def safe_title(title: str) -> str:

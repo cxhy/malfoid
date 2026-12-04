@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 import align_glossary
+import atomic_io
 import book_lock
 import book_state
 import issue_ledger
@@ -401,8 +402,7 @@ def _load_state(path: Path) -> dict[str, Any]:
 
 
 def _save_state(path: Path, state: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    atomic_io.write_json(path, state)
 
 
 def apply_fixes(
@@ -612,10 +612,7 @@ def apply_fixes(
         queue_md = queue_dir / "manual_queue.md"
         if failed_records:
             queue_dir.mkdir(parents=True, exist_ok=True)
-            queue_json.write_text(
-                json.dumps(failed_records, ensure_ascii=False, indent=2) + "\n",
-                encoding="utf-8",
-            )
+            atomic_io.write_json(queue_json, failed_records)
             lines = ["# Manual fix queue", ""]
             for record in failed_records:
                 lines.append(f"## ch{record['chapter']}:{record['index']}")
@@ -677,6 +674,7 @@ def main() -> None:
     if not review_dir.is_dir():
         raise SystemExit(f"review directory not found: {review_dir}")
 
+    book_state.sync_glossary(book_dir)
     glossary_terms = book_state.load_context_terms(book_dir)
     targets, skipped = collect_targets(review_dir, glossary_terms=glossary_terms)
     targets = load_segments(book_dir, targets)
@@ -718,7 +716,7 @@ def main() -> None:
     log_dir = book_dir / "work_temp" / "fix_review"
     log_dir.mkdir(parents=True, exist_ok=True)
     log_path = log_dir / f"fix-{int(time.time())}.json"
-    log_path.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    atomic_io.write_json(log_path, result)
     print(
         json.dumps(
             {

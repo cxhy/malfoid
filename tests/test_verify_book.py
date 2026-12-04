@@ -107,17 +107,13 @@ def test_verify_book_reports_glossary_variant_drift(tmp_path: Path) -> None:
 
 
 def test_verify_book_heading_format_is_a_warning_for_custom_titles(tmp_path: Path) -> None:
-    report = verify_book.verify_book(
-        _book(tmp_path, heading="第1章", title="Prologue")
-    )
+    report = verify_book.verify_book(_book(tmp_path, heading="第1章", title="Prologue"))
     assert report["ok"] is True
     assert any(item["kind"] == "heading_digits" for item in report["warnings"])
 
 
 def test_verify_book_uses_the_deterministic_heading(tmp_path: Path) -> None:
-    report = verify_book.verify_book(
-        _book(tmp_path, heading="第1章-6", title="Ch1-6")
-    )
+    report = verify_book.verify_book(_book(tmp_path, heading="第1章-6", title="Ch1-6"))
     assert report["ok"] is True
     assert report["warnings"] == []
 
@@ -146,14 +142,10 @@ def test_verify_book_strict_translation_coverage_turns_warning_into_error(
     report = verify_book.verify_book(book)
     assert report["ok"] is True
     assert report["counts"]["paragraph_repairs"] == 1
-    assert any(
-        item["kind"] == "possible_missing_scene_tail" for item in report["warnings"]
-    )
+    assert any(item["kind"] == "possible_missing_scene_tail" for item in report["warnings"])
     strict = verify_book.verify_book(book, strict_translation_coverage=True)
     assert strict["ok"] is False
-    assert any(
-        item["kind"] == "possible_missing_scene_tail" for item in strict["errors"]
-    )
+    assert any(item["kind"] == "possible_missing_scene_tail" for item in strict["errors"])
 
 
 def test_verify_book_can_limit_checks_to_selected_chapters(tmp_path: Path) -> None:
@@ -216,16 +208,12 @@ def test_verify_book_warns_when_paragraphs_are_repairable(tmp_path: Path) -> Non
     report = verify_book.verify_book(book)
     assert report["ok"] is True
     assert report["counts"]["paragraph_repairs"] == 1
-    assert any(
-        item["kind"] == "paragraph_structure_repaired" for item in report["warnings"]
-    )
+    assert any(item["kind"] == "paragraph_structure_repaired" for item in report["warnings"])
 
 
 def test_verify_book_accepts_matching_blank_line_paragraphs(tmp_path: Path) -> None:
     book = _book(tmp_path)
-    _set_source_and_target(
-        book, "First paragraph.\n\nSecond paragraph.", "第一段。\n\n第二段。"
-    )
+    _set_source_and_target(book, "First paragraph.\n\nSecond paragraph.", "第一段。\n\n第二段。")
     report = verify_book.verify_book(book)
     assert report["ok"] is True
 
@@ -234,9 +222,7 @@ def test_verify_book_warns_when_blank_line_paragraphs_are_repairable(
     tmp_path: Path,
 ) -> None:
     book = _book(tmp_path)
-    _set_source_and_target(
-        book, "First paragraph.\n\nSecond paragraph.", "第一段。第二段。"
-    )
+    _set_source_and_target(book, "First paragraph.\n\nSecond paragraph.", "第一段。第二段。")
     report = verify_book.verify_book(book)
     assert report["ok"] is True
     assert report["counts"]["paragraph_repairs"] == 1

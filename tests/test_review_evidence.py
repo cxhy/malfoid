@@ -791,9 +791,7 @@ def test_evidence_prompt_injects_glossary_canonical_targets() -> None:
         client,
         [candidate],
         chapters,
-        glossary_terms=[
-            {"id": "Kwikspell", "source": "Kwikspell", "target": "速成咒术课程"}
-        ],
+        glossary_terms=[{"id": "Kwikspell", "source": "Kwikspell", "target": "速成咒术课程"}],
     )
     assert result[0]["status"] == "confirmed"
     assert any(
@@ -885,9 +883,7 @@ def test_deterministic_glossary_hit_respects_source_scope() -> None:
             "forbidden_source_scoped": True,
         }
     ]
-    result = review_evidence._deterministic_terminology_result(
-        candidate, chapters, glossary
-    )
+    result = review_evidence._deterministic_terminology_result(candidate, chapters, glossary)
     assert result is None
 
 
@@ -917,9 +913,7 @@ def test_deterministic_glossary_hit_skips_variant_inside_another_canonical() -> 
             "target": "阿瓦达索命咒",
         },
     ]
-    result = review_evidence._deterministic_terminology_result(
-        candidate, chapters, glossary
-    )
+    result = review_evidence._deterministic_terminology_result(candidate, chapters, glossary)
     assert result is None
 
 
@@ -943,7 +937,5 @@ def test_deterministic_glossary_hit_requires_candidate_term_relevance() -> None:
             "forbidden_targets": ["医疗翼"],
         }
     ]
-    result = review_evidence._deterministic_terminology_result(
-        candidate, chapters, glossary
-    )
+    result = review_evidence._deterministic_terminology_result(candidate, chapters, glossary)
     assert result is None

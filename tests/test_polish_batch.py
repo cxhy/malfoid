@@ -230,11 +230,17 @@ def test_build_polish_prompt_injects_relevant_glossary_terms() -> None:
                 "source": "Levicorpus",
                 "target": "倒挂金钟",
                 "aliases": ["levicor"],
+                "gender": "neuter",
+                "forbidden_targets": ["倒挂金钟咒"],
+                "notes": "咒语名固定",
             }
         ],
     )
     assert "倒挂金钟" in prompt
     assert "aliases: levicor" in prompt
+    assert "gender: neuter" in prompt
+    assert "forbidden: 倒挂金钟咒" in prompt
+    assert "note: 咒语名固定" in prompt
 
 
 def test_single_polish_prompt_includes_source_and_target() -> None:

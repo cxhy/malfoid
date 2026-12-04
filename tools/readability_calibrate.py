@@ -22,6 +22,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+import atomic_io
 import book_lock
 import json_repair
 import model_api
@@ -528,19 +529,14 @@ def main(argv: list[str] | None = None) -> None:
             windows.append(window)
 
     windows_path = output_dir / "windows.json"
-    windows_path.write_text(
-        json.dumps(
-            {
-                "book_dir": str(book_dir),
-                "chapters": [window["chapter"] for window in windows],
-                "window_count": len(windows),
-                "windows": [_window_for_report(window) for window in windows],
-            },
-            ensure_ascii=False,
-            indent=2,
-        )
-        + "\n",
-        encoding="utf-8",
+    atomic_io.write_json(
+        windows_path,
+        {
+            "book_dir": str(book_dir),
+            "chapters": [window["chapter"] for window in windows],
+            "window_count": len(windows),
+            "windows": [_window_for_report(window) for window in windows],
+        },
     )
     print(f"windows: {len(windows)} -> {windows_path}")
     if args.list_only:
@@ -588,20 +584,15 @@ def main(argv: list[str] | None = None) -> None:
             print(f"  {result['verdict']} ({len(result['issues'])} issues)")
 
     results_path = output_dir / "results.json"
-    results_path.write_text(
-        json.dumps(
-            {
-                "book_dir": str(book_dir),
-                "effort": args.effort,
-                "model": args.model,
-                "selected_window_ids": [window["id"] for window in selected],
-                "results": results,
-            },
-            ensure_ascii=False,
-            indent=2,
-        )
-        + "\n",
-        encoding="utf-8",
+    atomic_io.write_json(
+        results_path,
+        {
+            "book_dir": str(book_dir),
+            "effort": args.effort,
+            "model": args.model,
+            "selected_window_ids": [window["id"] for window in selected],
+            "results": results,
+        },
     )
     by_id = {window["id"]: window for window in windows}
     summary_path = output_dir / "summary.md"

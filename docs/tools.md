@@ -88,7 +88,7 @@ the default `hp-fanfic`.
 | `book_state.py` | series root, book sub-work, and global/series/book glossary resolution |
 | `sync_glossary.py` | merge global + series into book copies; `--merge-back` merges book-local terms into the series master (never the global table) |
 | `segment_state.py` | source parsing with hard blank-line/scene-separator boundaries, line-aware long-segment splitting, source offsets, chapter/segment state, Markdown rendering (single-newline source lines become paragraph breaks in translated output), deterministic chapter headings |
-| `atomic_io.py` | atomic state publication: exclusive same-directory temporary file, flush/fsync, `os.replace`; a failed write keeps the previous file |
+| `atomic_io.py` | atomic state publication: exclusive same-directory temporary file, flush/fsync, `os.replace`; `write_json` is the shared writer for state and report JSON, and a failed write keeps the previous file |
 | `book_lock.py` | cross-process advisory locks: exclusive book/series locks for modifying runs, shared locks for read-only runs, owner record and `--lock-wait`; converters lock their output root |
 | `token_budget.py` | shared deterministic token estimator |
 | `glossary_render.py` | structured glossary term rendering: aliases, gender, type, forbidden targets and capped notes, shared by translation, review and evidence prompts |
@@ -100,9 +100,6 @@ the default `hp-fanfic`.
 | `batch_translate.py` | translation batch protocol |
 | `polish_batch.py` | polish batch protocol with relevant glossary injection and skill light-edit rules |
 | `repolish_book_v2.py` | re-polish existing targets against the source with the configured polish skill; backs up chapter state under `archive/repolish-<timestamp>/`, saves per batch, `--chapters` and `--dry-run` select scope |
-| `preview_migration.py` | migrate a legacy chunk preview into chapter/segment state |
-| `preview_pipeline.py` | run preview migration, retranslation and polish end-to-end |
-| `review_preview.py` | validate preview review, record false positives and Book 1 GO/NO-GO |
 | `readability_calibrate.py` | read-only Chinese fluency calibration: build reader-facing paragraph windows from translated chapter state, run target-only detection at a chosen effort, select windows by id / known phrase / controls, write windows/results/summary under `work_temp/readability/calibration`; never edits chapter state |
 | `readability_pass.py` | source-aware fluency edit pass: detect on target only, send flagged windows to a minimal-edit phase, apply only single-segment edits that preserve structure/quotes and pass source-vs-target fidelity; backs up chapter state under `archive/readability-<timestamp>/`; `--apply` writes, without it the run is dry-run |
 | `issue_ledger.py` | cross-round issue lifecycle ledger: stable chapter/segment/source-hash slots, confirmed/unresolved/not_rereported/dismissed/fixed/still_failing/manual_edit statuses, observations and fix history; CLI prints a summary or filtered ledger |
@@ -117,10 +114,10 @@ the default `hp-fanfic`.
 | `review_evidence.py` | verify review candidates with glossary context and deterministic confirmation when the anchor target hits a forbidden variant; arbitrate conflicts |
 | `review_reports.py` | write review JSON/Markdown reports and PASS/FAIL summaries |
 
-Migration path: run `preview_pipeline.py` on the legacy work with the chunk ids that
-already have translations, then validate review with `review_preview.py` before
-committing to Book 1 mass translation. Legacy `proofread/` artifacts remain for old
-works; v2 review artifacts live under `translation/review/`.
+The v1 preview migration tools (`preview_migration.py`, `preview_pipeline.py`,
+`review_preview.py`) are archived under `archive/v1/tools/`; v2 works go directly
+from ingest to translation and review. v2 review artifacts live under
+`translation/review/`.
 
 ## Vendored skills
 

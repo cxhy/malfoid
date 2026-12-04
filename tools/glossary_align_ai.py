@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 import align_glossary
+import atomic_io
 import book_lock
 import book_state
 import segment_state
@@ -398,7 +399,7 @@ def _apply(
     data["terms"] = terms
     if dry_run:
         return {"applied": False, "aliases": aliases, "new_terms": new_terms, "ignores": ignores}
-    master_path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    atomic_io.write_json(master_path, data)
     synced = []
     for path in sorted((series / book_state.BOOKS_DIR).glob("book-*")):
         if (path / "meta.json").is_file():

@@ -25,6 +25,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import atomic_io
 import batch_translate
 import book_lock
 import book_state
@@ -366,8 +367,7 @@ def _diff(before: str, after: str) -> str:
 
 
 def _write_json(path: Path, payload: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    atomic_io.write_json(path, payload)
 
 
 def _append_jsonl(path: Path, payload: Any) -> None:

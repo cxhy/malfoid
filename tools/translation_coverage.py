@@ -49,12 +49,10 @@ def _separators(text: str) -> list[int]:
 def _tail_after_last_separator(text: str, positions: list[int]) -> str:
     if not positions:
         return ""
-    return text[positions[-1] + 3:].strip()
+    return text[positions[-1] + 3 :].strip()
 
 
-def _chapter_paths(
-    book_dir: Path, chapters: list[int | float] | None = None
-) -> list[Path]:
+def _chapter_paths(book_dir: Path, chapters: list[int | float] | None = None) -> list[Path]:
     def sort_key(path: Path) -> float:
         match = re.search(r"(\d+(?:\.\d+)?)$", path.stem)
         return float(match.group(1)) if match else 0.0
@@ -67,10 +65,7 @@ def _chapter_paths(
         wanted = sorted({segment_state.chapter_number(value) for value in chapters})
         if not wanted:
             raise ValueError("chapter selection is empty")
-        by_number = {
-            segment_state.chapter_number(path.stem.split("-")[-1]): path
-            for path in paths
-        }
+        by_number = {segment_state.chapter_number(path.stem.split("-")[-1]): path for path in paths}
         missing = [value for value in wanted if value not in by_number]
         if missing:
             raise ValueError(f"chapter state not found: {missing}")
@@ -94,9 +89,7 @@ def _issue(
     }
 
 
-def coverage_report(
-    book_dir: Path, chapters: list[int | float] | None = None
-) -> dict[str, Any]:
+def coverage_report(book_dir: Path, chapters: list[int | float] | None = None) -> dict[str, Any]:
     """Return coverage errors, warnings and per-chapter segment statistics.
 
     ``chapters`` limits the report to selected chapter numbers. The ratio
@@ -146,15 +139,11 @@ def coverage_report(
             ratio = target_chars / source_chars if source_chars else None
             source_sentences = _source_sentences(source)
             target_sentences = _target_sentences(target)
-            sentence_ratio = (
-                target_sentences / source_sentences if source_sentences else None
-            )
+            sentence_ratio = target_sentences / source_sentences if source_sentences else None
             separators = _separators(source)
             target_separators = len(_separators(target))
             tail = _tail_after_last_separator(source, separators)
-            tail_position = (
-                separators[-1] / source_chars if separators and source_chars else 0
-            )
+            tail_position = separators[-1] / source_chars if separators and source_chars else 0
 
             issues: list[dict[str, Any]] = []
             if median_ratio is not None and ratio is not None:
@@ -236,22 +225,16 @@ def coverage_report(
             ):
                 target_positions = _separators(target)
                 mapped_index = (
-                    min(len(target_positions) - 1, len(separators) - 1)
-                    if target_positions
-                    else -1
+                    min(len(target_positions) - 1, len(separators) - 1) if target_positions else -1
                 )
                 mapped_source_tail = (
-                    source[separators[mapped_index] + 3:] if mapped_index >= 0 else source
+                    source[separators[mapped_index] + 3 :] if mapped_index >= 0 else source
                 )
-                target_tail = (
-                    target[target_positions[-1] + 3:] if target_positions else target
-                )
+                target_tail = target[target_positions[-1] + 3 :] if target_positions else target
                 source_tail_sentences = _source_sentences(mapped_source_tail)
                 target_tail_sentences = _target_sentences(target_tail)
                 tail_sentence_ratio = (
-                    target_tail_sentences / source_tail_sentences
-                    if source_tail_sentences
-                    else None
+                    target_tail_sentences / source_tail_sentences if source_tail_sentences else None
                 )
                 if (
                     tail_sentence_ratio is None
@@ -299,9 +282,7 @@ def coverage_report(
                 "segments": len(candidates),
                 "median_ratio": round(median_ratio, 3) if median_ratio is not None else None,
                 "median_sentence_ratio": (
-                    round(median_sentence_ratio, 3)
-                    if median_sentence_ratio is not None
-                    else None
+                    round(median_sentence_ratio, 3) if median_sentence_ratio is not None else None
                 ),
                 "issues": chapter_issues,
             }

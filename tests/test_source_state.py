@@ -370,11 +370,7 @@ def test_scene_separator_is_a_hard_boundary(tmp_path: Path) -> None:
     separator = chapter["segments"][2]
     assert separator["source"] == "---"
     assert separator["target"] == "---"
-    assert all(
-        "---" not in s["source"]
-        for s in chapter["segments"]
-        if s["kind"] == "text"
-    )
+    assert all("---" not in s["source"] for s in chapter["segments"] if s["kind"] == "text")
     rendered = segment_state.render_markdown(chapter)
     assert "Before.\n\n---\n\nAfter." in rendered
     assert segment_state.verify_round_trip(chapter)
@@ -382,18 +378,11 @@ def test_scene_separator_is_a_hard_boundary(tmp_path: Path) -> None:
 
 def test_long_paragraph_splits_at_line_boundaries(tmp_path: Path) -> None:
     source = tmp_path / "book.md"
-    lines = [
-        f"Dialogue line {number}: " + "word " * 12 + "."
-        for number in range(24)
-    ]
+    lines = [f"Dialogue line {number}: " + "word " * 12 + "." for number in range(24)]
     paragraph = "\n".join(lines)
     source.write_text(f"# Chapter 1: Start\n\n{paragraph}\n", encoding="utf-8")
     chapters = segment_state.read_source(source, max_segment_tokens=100)
-    parts = [
-        s["source"]
-        for s in chapters[0]["segments"]
-        if s["kind"] == "text"
-    ]
+    parts = [s["source"] for s in chapters[0]["segments"] if s["kind"] == "text"]
     assert len(parts) > 1
     assert "".join(parts) == paragraph
     for part in parts:
@@ -424,7 +413,7 @@ def test_source_offsets_match_normalized_chapter_text(tmp_path: Path) -> None:
     chapter = chapters[0]
     text = segment_state.chapter_text(chapter)
     for segment in chapter["segments"]:
-        assert text[segment["source_start"]:segment["source_end"]] == segment["source"]
+        assert text[segment["source_start"] : segment["source_end"]] == segment["source"]
 
 
 def test_render_markdown_promotes_single_newline_source_lines_to_paragraphs() -> None:
@@ -463,16 +452,12 @@ def test_render_markdown_keeps_existing_blank_line_paragraphs() -> None:
                 "index": 0,
                 "kind": "text",
                 "source": "First paragraph.\n\nSecond paragraph.",
-                "source_hash": segment_state.source_hash(
-                    "First paragraph.\n\nSecond paragraph."
-                ),
+                "source_hash": segment_state.source_hash("First paragraph.\n\nSecond paragraph."),
                 "target": "第一段。\n\n第二段。",
             },
         ],
     }
-    assert segment_state.render_markdown(chapter, translated=True) == (
-        "第一段。\n\n第二段。"
-    )
+    assert segment_state.render_markdown(chapter, translated=True) == ("第一段。\n\n第二段。")
 
 
 def test_render_markdown_does_not_double_blank_lines_in_target() -> None:
@@ -488,9 +473,7 @@ def test_render_markdown_does_not_double_blank_lines_in_target() -> None:
             },
         ],
     }
-    assert segment_state.render_markdown(chapter, translated=True) == (
-        "第一行。\n\n第二行。"
-    )
+    assert segment_state.render_markdown(chapter, translated=True) == ("第一行。\n\n第二行。")
 
 
 def test_render_preserves_line_boundary_between_continuation_parts() -> None:
@@ -514,9 +497,7 @@ def test_render_preserves_line_boundary_between_continuation_parts() -> None:
             },
         ],
     }
-    assert segment_state.render_markdown(chapter, translated=True) == (
-        "第一行。\n\n第二行。"
-    )
+    assert segment_state.render_markdown(chapter, translated=True) == ("第一行。\n\n第二行。")
 
 
 def test_render_keeps_sentence_boundary_inside_one_paragraph() -> None:
@@ -540,9 +521,7 @@ def test_render_keeps_sentence_boundary_inside_one_paragraph() -> None:
             },
         ],
     }
-    assert segment_state.render_markdown(chapter, translated=True) == (
-        "第一句。第二句。"
-    )
+    assert segment_state.render_markdown(chapter, translated=True) == ("第一句。第二句。")
 
 
 def test_render_does_not_double_newline_at_continuation_boundary() -> None:
@@ -566,9 +545,7 @@ def test_render_does_not_double_newline_at_continuation_boundary() -> None:
             },
         ],
     }
-    assert segment_state.render_markdown(chapter, translated=True) == (
-        "第一行。\n\n第二行。"
-    )
+    assert segment_state.render_markdown(chapter, translated=True) == ("第一行。\n\n第二行。")
 
 
 def test_render_repairs_merged_target_paragraphs_from_source() -> None:
@@ -584,9 +561,7 @@ def test_render_repairs_merged_target_paragraphs_from_source() -> None:
             },
         ],
     }
-    assert segment_state.render_markdown(chapter, translated=True) == (
-        "第一行。\n\n第二行。"
-    )
+    assert segment_state.render_markdown(chapter, translated=True) == ("第一行。\n\n第二行。")
 
 
 def test_render_repairs_missing_embedded_separator_from_source() -> None:
@@ -619,9 +594,7 @@ def test_render_replaces_target_only_em_dash_separator_with_source_separator() -
             }
         ]
     }
-    assert segment_state.render_markdown(chapter, translated=True) == (
-        "第一。\n\n---\n\n第二。"
-    )
+    assert segment_state.render_markdown(chapter, translated=True) == ("第一。\n\n---\n\n第二。")
 
 
 def test_render_recognizes_four_hyphen_source_separator() -> None:
@@ -636,9 +609,7 @@ def test_render_recognizes_four_hyphen_source_separator() -> None:
             }
         ]
     }
-    assert segment_state.render_markdown(chapter, translated=True) == (
-        "第一。\n\n----\n\n第二。"
-    )
+    assert segment_state.render_markdown(chapter, translated=True) == ("第一。\n\n----\n\n第二。")
 
 
 def test_render_repairs_blank_line_source_to_blank_line_output() -> None:
@@ -648,16 +619,12 @@ def test_render_repairs_blank_line_source_to_blank_line_output() -> None:
                 "index": 0,
                 "kind": "text",
                 "source": "First paragraph.\n\nSecond paragraph.",
-                "source_hash": segment_state.source_hash(
-                    "First paragraph.\n\nSecond paragraph."
-                ),
+                "source_hash": segment_state.source_hash("First paragraph.\n\nSecond paragraph."),
                 "target": "第一段。第二段。",
             }
         ]
     }
-    assert segment_state.render_markdown(chapter, translated=True) == (
-        "第一段。\n\n第二段。"
-    )
+    assert segment_state.render_markdown(chapter, translated=True) == ("第一段。\n\n第二段。")
 
 
 def test_render_merges_wrapped_source_line_into_one_paragraph() -> None:
@@ -732,6 +699,4 @@ def test_render_prefers_exact_sentence_total_merge_over_wrong_1to1() -> None:
             }
         ]
     }
-    assert segment_state.render_markdown(chapter, translated=True) == (
-        "甲。乙。丙。\n\n丁。"
-    )
+    assert segment_state.render_markdown(chapter, translated=True) == ("甲。乙。丙。\n\n丁。")

@@ -149,4 +149,8 @@ def foreign_text_allowlist(name: str | None = None, work_dir: Path | None = None
     """Return canonical foreign-language phrases that checks must not flag."""
     manifest = load_profile(name, work_dir)
     value = manifest.get("foreign_text_allowlist")
-    return [item for item in value if isinstance(item, str) and item] if isinstance(value, list) else []
+    return (
+        [item for item in value if isinstance(item, str) and item]
+        if isinstance(value, list)
+        else []
+    )

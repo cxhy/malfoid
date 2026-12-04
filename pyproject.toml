@@ -15,7 +15,6 @@ classifiers = [
 dependencies = [
     "beautifulsoup4>=4.12",
     "json-repair>=0.30",
-    "requests>=2.31",
 ]
 
 [project.optional-dependencies]

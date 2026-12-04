@@ -56,9 +56,7 @@ def test_parse_fidelity_accepts_both_verdicts() -> None:
         "faithful": False,
         "issues": [{"excerpt": "x", "problem": "y"}],
     }
-    assert readability.parse_fidelity(json.dumps(payload, ensure_ascii=False))[
-        "faithful"
-    ] is False
+    assert readability.parse_fidelity(json.dumps(payload, ensure_ascii=False))["faithful"] is False
 
 
 def test_parse_fidelity_rejects_contradictions() -> None:
@@ -80,9 +78,7 @@ def test_apply_window_edits_replaces_one_segment_target() -> None:
             )
         ]
     }
-    window = _window(
-        [{"text": "我的家已经变成一场阴谋了。\n下一句。", "segment_index": 0}]
-    )
+    window = _window([{"text": "我的家已经变成一场阴谋了。\n下一句。", "segment_index": 0}])
     edits = [
         {
             "before": "我的家已经变成一场阴谋了",

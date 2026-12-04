@@ -25,7 +25,9 @@ def test_hp_polish_uses_source_grounded_polish_skill() -> None:
 def test_project_overrides_come_after_skill_text() -> None:
     rules = profile_rules.section_with_skill("polish", mode="轻改")
     assert rules.index("PROJECT OVERRIDES") > rules.index("## 翻译腔清单")
-    assert rules.rstrip().endswith("叙述声音贴近原文：同人的语气（幽默、黑暗、浪漫、冒险）不能被润色成统一的中性网文腔。")
+    assert rules.rstrip().endswith(
+        "叙述声音贴近原文：同人的语气（幽默、黑暗、浪漫、冒险）不能被润色成统一的中性网文腔。"
+    )
 
 
 def test_fiction_humanizer_fork_loads() -> None:

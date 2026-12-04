@@ -7,6 +7,7 @@ write leaves the previous file intact instead of truncating it.
 
 from __future__ import annotations
 
+import json
 import os
 import tempfile
 from pathlib import Path
@@ -32,6 +33,12 @@ def write_text(path: Path, text: str, *, encoding: str = "utf-8") -> Path:
             pass
         raise
     return path
+
+
+def write_json(path: Path, data: object, *, indent: int = 2) -> Path:
+    """Serialize ``data`` and publish it atomically as UTF-8 JSON."""
+    text = json.dumps(data, ensure_ascii=False, indent=indent) + "\n"
+    return write_text(path, text, encoding="utf-8")
 
 
 def _sync_directory(directory: Path) -> None:

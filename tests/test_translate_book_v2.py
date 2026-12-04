@@ -135,9 +135,7 @@ def test_translate_book_loads_the_merged_master_glossary(tmp_path: Path) -> None
             }
         ],
     }
-    (root / "glossary.json").write_text(
-        json.dumps(master, ensure_ascii=False), encoding="utf-8"
-    )
+    (root / "glossary.json").write_text(json.dumps(master, ensure_ascii=False), encoding="utf-8")
     client = FakeClient()
     translate_book_v2.translate_book(book, client)
     assert any("段落" in prompt for prompt in client.calls)
@@ -167,9 +165,7 @@ def test_translate_chapter_paths_reject_unknown_or_empty_selection(tmp_path: Pat
         "ch-01.json",
         "ch-02.json",
     ]
-    assert [path.name for path in translate_book_v2._chapter_paths(book, [2])] == [
-        "ch-02.json"
-    ]
+    assert [path.name for path in translate_book_v2._chapter_paths(book, [2])] == ["ch-02.json"]
     with pytest.raises(ValueError):
         translate_book_v2._chapter_paths(book, [99])
     with pytest.raises(ValueError):

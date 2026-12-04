@@ -130,7 +130,9 @@ Glossary entries may carry:
 `tools/align_glossary.py` performs the deterministic audit without model calls:
 coverage, forbidden variants, canonical component checks, variant discovery, and
 optional source-scoped replacement. `tools/sync_glossary.py` refreshes book copies;
-`--merge-back` merges book-local terms into the series master only.
+`--merge-back` merges book-local terms into the series master only. Modifying entry
+points refresh the book copy before reading; read-only entry points (review, verify,
+export) read the merged global + series + book view without writing it.
 
 ## 4. Translation and polish
 

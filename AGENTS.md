@@ -123,11 +123,9 @@ works/<series-id>-<slug>/          # 一个系列一个根目录
 
 # 7. 导出人读版术语表
 .venv/bin/python tools/export_glossary.py works/<series>/books/book-01
-
-# 8. 试译迁移（v1 旧块 -> v2 段落状态）
-.venv/bin/python tools/preview_pipeline.py works/<legacy-work> --chunks 1 2
-.venv/bin/python tools/review_preview.py works/<legacy-work>
 ```
+
+v1 试译迁移工具（`preview_migration.py`、`preview_pipeline.py`、`review_preview.py`）已归档到 `archive/v1/tools/`，日常 v2 流程不再经过它们。
 
 Pandoc 在项目 venv 里；`build_html.py` 需要 PATH 中包含 pypandoc 自带的 pandoc。
 
