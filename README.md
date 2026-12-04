@@ -47,8 +47,10 @@ pre-commit hooks, CI, and a documented artifact contract.
 - **Independent proofreading** — a separate model context sees only the source, the
   polished chunk and the glossary; reports use a fixed severity structure and a
   PASS/FAIL verdict.
-- **Incremental updates** — content-addressed rechunking reuses unchanged chunks when a
-  source is revised, archiving the old version instead of deleting it.
+- **Incremental updates** — full downloads become immutable snapshots with a chapter
+  map; unchanged segments carry translations by source hash, changed chapters are
+  archived, and newly posted chapters can be translated, reviewed and delivered one at
+  a time.
 - **Volume delivery** — multi-year works split by school year into per-volume HTML and
   Markdown, with an HTML template rather than bare Pandoc defaults.
 - **Flexible model wiring** — any OpenAI-compatible chat-completions endpoint via
@@ -166,7 +168,7 @@ fanfiction.net / PDF 原文转成 Markdown，按块翻译、润色，再由独�
 - 术语表先行，逐块注入术语与前后文；
 - 所有中间产物都是文件，可断点续翻、可 diff、可审计；
 - 翻译、润色、校对各自独立上下文；
-- 原文更新走内容寻址的增量翻译，旧版本归档不删除；
+- 原文更新走不可变下载快照；章节表比对通过后只处理新增/变化章节，旧版本归档不删除；
 - 任何 OpenAI 兼容端点都能接，不绑定特定服务；
 - 译文与原文永不进 Git，仓库只放工具、文档和测试。
 

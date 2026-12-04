@@ -22,7 +22,7 @@ works/<series-id>-<slug>/          # 一个系列一个根目录
         └── review/                # 结构化审查报告 + 汇总
 ```
 
-内容目录（`works/`、源文件）git-ignored；全局术语表 `glossary/hp.json` 入库，修改需单独审阅。
+内容目录（`works/`、`downloads/`、源文件）git-ignored；全局术语表 `glossary/hp.json` 入库，修改需单独审阅。
 
 ## 翻译流程（v2）
 

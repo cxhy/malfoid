@@ -24,7 +24,7 @@ works/<series-id>-<slug>/
     │   └── chapters/ch-NN.json      segment state: source, source_hash, target
     ├── work_temp/
     │   ├── glossary.json            book working glossary (global + series + local)
-    │   ├── progress.jsonl           per-chapter translation progress
+    │   ├── progress.jsonl           translation run/batch stats (derived progress.json is the chapter summary)
     │   ├── usage.jsonl              translation/polish model usage
     │   ├── glossary_alignment_usage.jsonl
     │   ├── prescan/                 chapter digests, style brief, synopsis, book story bible
@@ -41,7 +41,7 @@ works/<series-id>-<slug>/
     └── archive/<timestamp>/         superseded chapters, meta and delivery artifacts
 ```
 
-Content directories (`works/`, source folders) are git-ignored. The global glossary
+Content directories (`works/`, `downloads/`, source folders) are git-ignored. The global glossary
 `glossary/hp.json` is tracked; only canonical HP terms and the project-wide
 gender-swapped Malfoy rule belong there.
 
@@ -89,10 +89,12 @@ Source parsing rules:
   whose source text is byte-for-byte unchanged. Changed chapters and stale chapter
   files are archived under `archive/<timestamp>/`, not deleted.
 
-**Re-ingest caution.** If old source files lack serialized markers, a full re-ingest
-starts numbering from 1 and can renumber existing chapters. Before re-ingesting an
-already-translated book, verify the resulting chapter numbers and restore from
-`archive/` if necessary. Chapter markers in the source are the reliable mapping.
+**Re-ingest caution.** Prefer `--snapshot` for an existing book: it compares the
+snapshot chapter map with current state and refuses to drop existing chapters unless
+`--allow-renumber` is given. A direct `--source` re-ingest with files that lack
+serialized markers can start numbering from 1 and renumber existing chapters; verify
+the resulting chapter numbers and restore from `archive/` if necessary. Chapter markers
+in the source are the reliable mapping.
 
 ## 3. Glossary
 

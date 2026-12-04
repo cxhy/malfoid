@@ -52,6 +52,14 @@ _Avoid_: 校对、proofread
 翻译前的整本书理解：章节 digest、style brief、synopsis、story bible。整本书源齐了再做。
 _Avoid_: 摘要、大纲
 
+**下载快照（download snapshot）**：
+一次全量下载的不可变副本，含原始件、派生件、文件哈希和章节表；`current.json` 指向最新快照，重复内容只记历史。
+_Avoid_: 下载目录、缓存
+
+**派生进度（derived progress）**：
+从章节状态和审查/交付产物生成的每章进度汇总，可重建，不是手工维护的第二份状态。
+_Avoid_: 进度表、台账
+
 **全局术语表（global glossary）**：
 仓库根 `glossary/hp.json` 的哈利波特原著正典基线，只收人民文学出版社通行译名和项目统一的性转马尔福规则；不收录系列特有、AU 或同人原创词。修改要单独审阅。
 
