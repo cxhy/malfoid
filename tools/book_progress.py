@@ -70,11 +70,12 @@ def _polished(
             last = row
     if last is None:
         return None
+    translated = last.get("translated")
     return (
-        last.get("pending") == 0
+        translated is not None
+        and translated > 0
+        and last.get("pending") == translated == last.get("polished")
         and last.get("failures") == 0
-        and last.get("translated") == translated_count == prose_count
-        and last.get("polished") == translated_count
     )
 
 

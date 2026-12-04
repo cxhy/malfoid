@@ -56,7 +56,7 @@ def test_progress_derives_translation_review_and_delivery(tmp_path: Path) -> Non
         json.dumps(
             {
                 "chapter": 1,
-                "pending": 0,
+                "pending": 1,
                 "translated": 1,
                 "polished": 1,
                 "failures": 0,
@@ -81,6 +81,21 @@ def test_progress_derives_translation_review_and_delivery(tmp_path: Path) -> Non
     assert second["polished"] is False
     assert second["reviewed"] is False
     assert progress["summary"]["pending"] == [2]
+
+
+def test_progress_infers_polish_from_a_completed_final_batch(tmp_path: Path) -> None:
+    book = _book(tmp_path)
+    _chapter(book, 1, "译文一")
+    _chapter(book, 2, None)
+    (book / "work_temp" / "progress.jsonl").write_text(
+        json.dumps({"chapter": 1, "pending": 1, "translated": 1, "polished": 1, "failures": 0})
+        + "\n",
+        encoding="utf-8",
+    )
+
+    progress = book_progress.build_progress(book)
+
+    assert progress["chapters"][0]["polished"] is True
 
 
 def test_progress_marks_full_book_delivery_for_all_chapters(tmp_path: Path) -> None:
