@@ -89,7 +89,7 @@ the default `hp-fanfic`.
 | `book_state.py` | series root, book sub-work, and global/series/book glossary resolution |
 | `download_snapshot.py` | create an immutable download snapshot under `downloads/<series>/snapshots/`, with raw/derived hashes, chapter map, duplicate detection and `current.json`; `--url` can fetch a full download page |
 | `source_snapshot.py` | snapshot storage primitives: manifest/current/history, hash verification, chapter plan comparison |
-| `book_progress.py` | derive per-chapter translation/review/delivery progress from chapter state and artifacts; `polished` is inferred from the latest `progress.jsonl` record and is null when no record exists; `--write` stores `work_temp/progress.json` |
+| `book_progress.py` | derive per-chapter translation/review/delivery progress from chapter state and artifacts, including missing segment/source word counts; `polished` is inferred from the latest `progress.jsonl` record and is null when no record exists; `--write` stores `work_temp/progress.json` |
 | `sync_glossary.py` | merge global + series into book copies; `--merge-back` merges book-local terms into the series master (never the global table) |
 | `segment_state.py` | source parsing with hard blank-line/scene-separator boundaries, line-aware long-segment splitting, source offsets, chapter/segment state, Markdown rendering (single-newline source lines become paragraph breaks in translated output), deterministic chapter headings |
 | `atomic_io.py` | atomic state publication: exclusive same-directory temporary file, flush/fsync, `os.replace`; `write_json` is the shared writer for state and report JSON, and a failed write keeps the previous file |

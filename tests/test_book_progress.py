@@ -78,6 +78,8 @@ def test_progress_derives_translation_review_and_delivery(tmp_path: Path) -> Non
     assert first["delivery_files"] == ["Book One - Ch 01.md"]
     second = progress["chapters"][1]
     assert second["translated"] is False
+    assert second["missing_segments"] == 1
+    assert second["missing_source_words"] == 1
     assert second["polished"] is False
     assert second["reviewed"] is False
     assert progress["summary"]["pending"] == [2]

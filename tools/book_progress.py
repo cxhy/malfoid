@@ -42,14 +42,19 @@ def _chapter_numbers(book_dir: Path) -> list[int | float]:
     return sorted(numbers)
 
 
-def _translated(segments: list[dict[str, Any]]) -> tuple[bool, int, int]:
+def _translated(segments: list[dict[str, Any]]) -> tuple[bool, int, int, int, int]:
     prose = [
         segment
         for segment in segments
         if segment.get("kind") == "text" and str(segment.get("source") or "").strip()
     ]
-    done = sum(1 for segment in prose if str(segment.get("target") or "").strip())
-    return bool(prose) and done == len(prose), done, len(prose)
+    missing = [segment for segment in prose if not str(segment.get("target") or "").strip()]
+    done = len(prose) - len(missing)
+    missing_chars = sum(len(str(segment.get("source") or "")) for segment in missing)
+    missing_words = sum(
+        len(re.findall(r"[A-Za-z']+", str(segment.get("source") or ""))) for segment in missing
+    )
+    return bool(prose) and not missing, done, len(prose), missing_chars, missing_words
 
 
 def _polished(
@@ -134,7 +139,7 @@ def build_progress(book_dir: Path) -> dict[str, Any]:
         path = segment_state.chapter_path(book_dir, number)
         chapter = segment_state.load_chapter(path)
         segments = chapter.get("segments") or []
-        translated, done, prose = _translated(segments)
+        translated, done, prose, missing_chars, missing_words = _translated(segments)
         files = delivered.get(number, [])
         if full_books:
             files = files + full_books
@@ -145,6 +150,9 @@ def build_progress(book_dir: Path) -> dict[str, Any]:
                 "source_hash": segment_state.source_hash(segment_state.chapter_text(chapter)),
                 "text_segments": prose,
                 "translated_segments": done,
+                "missing_segments": prose - done,
+                "missing_source_chars": missing_chars,
+                "missing_source_words": missing_words,
                 "translated": translated,
                 "polished": _polished(book_dir, number, done, prose) if translated else False,
                 "reviewed": number in reviewed,
@@ -165,6 +173,10 @@ def build_progress(book_dir: Path) -> dict[str, Any]:
         "summary": {
             "chapters": len(chapters),
             "translated": sum(1 for item in chapters if item["translated"]),
+            "text_segments": sum(item["text_segments"] for item in chapters),
+            "translated_segments": sum(item["translated_segments"] for item in chapters),
+            "missing_segments": sum(item["missing_segments"] for item in chapters),
+            "missing_source_words": sum(item["missing_source_words"] for item in chapters),
             "reviewed": sum(1 for item in chapters if item["reviewed"]),
             "delivered": sum(1 for item in chapters if item["delivered"]),
             "pending": pending,
