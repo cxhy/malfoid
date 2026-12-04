@@ -83,6 +83,7 @@ the default `hp-fanfic`.
 |---|---|
 | `ingest_book_v2.py` | create a series/book and ingest source files into chapter state; `--snapshot` ingests an immutable download snapshot after comparing its chapter map with existing state; records `covered_chapters` for range markers, keeps standalone `---` as separator segments and records source offsets |
 | `txt_convert.py` | convert chapter-numbered TXT into Markdown + `meta.json` |
+| `wattpad_convert.py` | manually fetch selected Wattpad parts into chapter-aligned Markdown; reads the story API once, caches part HTML, waits between network requests and can prepend an existing source file |
 | `translate_book_v2.py` | translate pending segments and polish them end-to-end; saves per batch, `--max-seconds` stops gracefully; uses the merged series + book glossary and the configured polish skill in light-edit mode; reports uncovered source proper nouns before translating |
 | `prescan_book.py` | per-book prescan CLI: parallel digests, style/synopsis/bible; composes digest and bible prompts from the active profile and binds caches to profile, rules and model identity |
 | `book_state.py` | series root, book sub-work, and global/series/book glossary resolution |

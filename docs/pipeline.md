@@ -55,6 +55,7 @@ Converters turn a download into Markdown and metadata:
 | FicHub HTML export | `tools/fic_convert.py` |
 | Chapter-numbered PDF | `tools/pdf_convert.py` |
 | Chapter-numbered TXT | `tools/txt_convert.py` |
+| Wattpad story page | `tools/wattpad_convert.py` |
 | malfoid.lol EPUB | `tools/epub_convert.py` |
 | SpaceBattles scrape | `tools/sb_convert.py` |
 

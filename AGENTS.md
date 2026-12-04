@@ -26,7 +26,7 @@ works/<series-id>-<slug>/          # 一个系列一个根目录
 
 ## 翻译流程（v2）
 
-0. **下载快照**：全量下载先放到 `downloads/<series-id>/inbox/`，用转换器生成 Markdown，再用 `download_snapshot.py` 把原始件和派生件建成不可变快照（`snapshots/<时间戳>/raw` + `derived` + `manifest.json`）；内容相同只记重复、不再建快照。`current.json` 指向最新快照，`ingested_snapshot` 只由成功接入推进。
+0. **下载快照**：全量下载先放到 `downloads/<series-id>/inbox/`，用转换器生成 Markdown（Wattpad 网页用 `wattpad_convert.py` 按需抓取并缓存），再用 `download_snapshot.py` 把原始件和派生件建成不可变快照（`snapshots/<时间戳>/raw` + `derived` + `manifest.json`）；内容相同只记重复、不再建快照。`current.json` 指向最新快照，`ingested_snapshot` 只由成功接入推进。
 1. **建系列/书 + 接入**：`ingest_book_v2.py` 创建系列根、书子 work，把多个源文件接成连续章号，写 `source/chapters/ch-NN.json`，并设置 `source_complete`；增量更新用 `--snapshot` 接入完整快照，先比对章节表，已有章节缺失时默认拒绝，避免编号错位。范围标记（如 `Ch 1-4`、`Ch18-19-20`）会记录 `covered_chapters`。独立 `---` 行按场景边界接入为 `separator` 段（target 固定为 `---`），长段落先按行、再按句切分，并记录 `source_start`/`source_end`。
 2. **术语表**：三层——全局表（`glossary/hp.json`，只收原著 HP 正典译名和性转马尔福统一规则）、系列主表（本系列所有书共用，可补系列特有词，覆盖正典须标 `override_global`）、书副本（全局 + 系列 + 本书本地补充）。书内新词先写副本，交付前用 `sync_glossary.py --merge-back` 回并系列主表，不回并全局表；翻译时只注入当前批实际出现的术语。
 3. **预扫描**：整本书源齐了再做；`prescan_book.py` 按章并行（默认 2），生成 digest、style brief、synopsis、book story bible，并合并进系列 bible。
@@ -59,6 +59,11 @@ works/<series-id>-<slug>/          # 一个系列一个根目录
 .venv/bin/python tools/fic_convert.py <FicHub下载的.html>
 .venv/bin/python tools/pdf_convert.py <下载的.pdf> --meta-from <AO3.html> --work-id <id>
 .venv/bin/python tools/txt_convert.py "<source-dir>"
+# Wattpad 网页：只抓选定 part，缓存 HTML，请求间留延迟
+.venv/bin/python tools/wattpad_convert.py \
+  --story-id <story-id> --book <book> --after-chapter <chapter> \
+  --base "<existing-book.md>" --output "<combined.md>" \
+  --cache-dir downloads/<series-id>/cache/<story-id> --delay 1.5
 
 # 0a. 下载快照（原始件 + 派生件；内容相同只记重复）
 .venv/bin/python tools/download_snapshot.py \

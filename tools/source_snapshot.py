@@ -94,8 +94,15 @@ def _copy_inputs(inputs: list[Path], target: Path) -> list[dict[str, Any]]:
 def _chapters_from_derived(paths: list[Path]) -> list[dict[str, Any]]:
     chapters: list[dict[str, Any]] = []
     seen: set[int | float] = set()
+    next_start = 1
     for path in paths:
-        for chapter in segment_state.read_source(path):
+        text = path.read_text(encoding="utf-8")
+        parsed = segment_state._parse_serialized_source(text, path.stem, None, 0, next_start)
+        if parsed:
+            next_start = (
+                int(max(segment_state.chapter_number(chapter["chapter"]) for chapter in parsed)) + 1
+            )
+        for chapter in parsed:
             record = segment_state._chapter_record(chapter)
             number = record["index"]
             if number in seen:
@@ -303,7 +310,7 @@ def chapter_plan(book: Path, manifest: dict[str, Any]) -> dict[str, Any]:
     still contain every chapter that is already in the book. Changed chapters are
     reported separately so the caller can re-translate only those.
     """
-    existing = _existing_chapters(book)
+    existing = _existing_chapters(Path(book))
     incoming: dict[int | float, str] = {}
     for record in manifest.get("chapters") or []:
         number = segment_state.chapter_number(record.get("index") or 0)

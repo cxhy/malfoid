@@ -63,6 +63,13 @@ def test_create_snapshot_records_files_chapters_and_current(tmp_path: Path) -> N
     assert current["ingested_snapshot"] is None
 
 
+def test_snapshot_reads_bare_chapter_markers(tmp_path: Path) -> None:
+    downloads = tmp_path / "downloads" / "series"
+    derived = _source(tmp_path, "work.md", "Ch 1\n\nOne.\n\nCh 2\n\nTwo.\n")
+    result = source_snapshot.create_snapshot(downloads, derived_files=[derived])
+    assert [chapter["index"] for chapter in result["manifest"]["chapters"]] == [1, 2]
+
+
 def test_identical_content_is_recorded_as_duplicate(tmp_path: Path) -> None:
     downloads = tmp_path / "downloads" / "series"
     raw = _source(tmp_path, "work.html", "<html>raw</html>")
