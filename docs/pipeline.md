@@ -402,17 +402,21 @@ under `work_temp/prescan/`:
 | `chunk_map.json` | chapter mapping |
 | `meta.json` | source hashes, profile version, usage, cache identity |
 
-Digests are content-addressed (`digests/<sha>-<identity>.md`) where `identity` binds
-the profile version, digest rule text and the caller-supplied model/effort; style,
-synopsis and bible caches carry the same identity. A rerun reuses unchanged chapters
-only when the prompt and model identity also match. `--force` regenerates everything.
-Prescan composes digest and story-bible prompts from the active profile and merges the
-book story bible into the series `story_bible.md`.
+Digests are content-addressed (`digests/<sha>-<identity>.md`) where the digest identity
+binds the profile version, digest rule text and the caller-supplied model/effort. Style,
+synopsis and bible caches use a separate artifact identity that also binds the story-bible
+rules and the rendered glossary; a glossary change therefore invalidates the bible but
+not the digests. A rerun reuses unchanged chapters only when the prompt and model identity
+also match. `--force` regenerates everything. Prescan composes digest and story-bible
+prompts from the active profile, injects glossary terms that occur at least twice in the
+book source (aliases, gender, forbidden targets and capped notes included), and merges
+the book story bible into the series `story_bible.md`.
 
 **Current consumption.** The series/book story-bible **term tables** feed review and
 fix through `book_state.load_context_terms`; the glossary wins on conflicts. The
 digests, style brief, and synopsis are not currently injected into translation or
-polish prompts. Translation prompts use the profile rules, relevant glossary terms,
+polish prompts. Translation prompts use the profile rules, relevant glossary terms rendered with
+aliases, gender, forbidden targets and capped notes,
 and neighbour context only. Treat prescan as a reference/term source, not a mandatory
 translation-context stage.
 

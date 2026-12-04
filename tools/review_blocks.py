@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 import batch_translate
+import glossary_render
 import json_repair
 from atomic_io import write_text as atomic_write_text
 from batch_translate import DEFAULT_BATCH_BUDGET
@@ -109,19 +110,9 @@ def _glossary_text(terms: list[Any] | None) -> str:
     """Format relevant glossary terms for a review prompt."""
     lines: list[str] = []
     for term in terms or []:
-        if not isinstance(term, dict):
-            continue
-        source = term.get("source") or term.get("id") or ""
-        target = term.get("target") or ""
-        if not source and not target:
-            continue
-        line = f"- {source}"
-        if target:
-            line += f" => {target}"
-        aliases = [alias for alias in term.get("aliases") or [] if isinstance(alias, str)]
-        if aliases:
-            line += f" (aliases: {', '.join(aliases)})"
-        lines.append(line)
+        line = glossary_render.term_line(term)
+        if line:
+            lines.append(line)
     return "\n".join(lines)
 
 

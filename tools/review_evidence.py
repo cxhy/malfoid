@@ -15,10 +15,10 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-
-import align_glossary
 from typing import Any
 
+import align_glossary
+import glossary_render
 import segment_state
 from model_client import call_client
 
@@ -187,31 +187,15 @@ def _glossary_text(terms: list[Any] | None) -> str:
     """Format glossary terms for an evidence prompt."""
     lines: list[str] = []
     for term in terms or []:
-        if not isinstance(term, dict):
-            continue
-        source = str(term.get("source") or term.get("id") or "")
-        target = str(term.get("target") or "")
-        if not source and not target:
-            continue
-        line = f"- {source}"
-        if target:
-            line += f" => {target}"
-        aliases = [str(alias) for alias in term.get("aliases") or [] if str(alias).strip()]
-        if aliases:
-            line += f" (aliases: {', '.join(aliases)})"
-        forbidden = [str(value) for value in term.get("forbidden_targets") or [] if str(value).strip()]
-        if forbidden:
-            line += f" (forbidden: {', '.join(forbidden)})"
-        lines.append(line)
+        line = glossary_render.term_line(term)
+        if line:
+            lines.append(line)
     return "\n".join(lines)
 
 
-def _candidate_mentions_term(
-    candidate: dict[str, Any], term: align_glossary.AlignmentTerm
-) -> bool:
+def _candidate_mentions_term(candidate: dict[str, Any], term: align_glossary.AlignmentTerm) -> bool:
     text = " ".join(
-        str(candidate.get(field) or "")
-        for field in ("subject", "message", "proposal")
+        str(candidate.get(field) or "") for field in ("subject", "message", "proposal")
     ).casefold()
     focus = [str(value) for value in candidate.get("focus_terms") or []]
     needles = [
@@ -273,9 +257,7 @@ def _deterministic_terminology_result(
             "translated target; deterministic confirmation"
         ),
         "requested_terms": [],
-        "evidence": [
-            _evidence_ref(chapter, segment, f"glossary forbidden variant: {variant}")
-        ],
+        "evidence": [_evidence_ref(chapter, segment, f"glossary forbidden variant: {variant}")],
         "error": None,
         "deterministic": True,
     }

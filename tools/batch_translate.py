@@ -14,6 +14,7 @@ import json
 import re
 from typing import Any, Callable
 
+import glossary_render
 from model_client import call_client
 from token_budget import estimate_tokens
 
@@ -93,6 +94,25 @@ def _needle_occurs(needle: str, haystack: str) -> bool:
     return re.search(pattern, haystack, re.IGNORECASE) is not None
 
 
+def term_occurrence_count(term: Any, text: str) -> int:
+    """Count whole-token occurrences of a term's source and aliases in ``text``."""
+    if not text:
+        return 0
+    source, _, aliases = _term_parts(term)
+    needles = []
+    for needle in [source, *aliases]:
+        if needle and needle.casefold() not in {item.casefold() for item in needles}:
+            needles.append(needle)
+    total = 0
+    for needle in needles:
+        if re.search(r"[A-Za-z]", needle):
+            pattern = r"(?<![A-Za-z0-9])" + re.escape(needle) + r"(?![A-Za-z0-9])"
+            total += len(re.findall(pattern, text, re.IGNORECASE))
+        else:
+            total += text.casefold().count(needle.casefold())
+    return total
+
+
 def relevant_glossary_terms(
     segments: list[dict[str, Any]], glossary_terms: list[Any] | None
 ) -> list[Any]:
@@ -122,13 +142,9 @@ def _context_lines(
     if terms:
         lines.append("Glossary (use the listed target terms exactly):")
         for term in terms:
-            source, target, aliases = _term_parts(term)
-            line = f"- {source}"
-            if target:
-                line += f" => {target}"
-            if aliases:
-                line += f" (aliases: {', '.join(aliases)})"
-            lines.append(line)
+            line = glossary_render.term_line(term)
+            if line:
+                lines.append(line)
         lines.append("")
     if isinstance(context, str) and context.strip():
         lines.append("Neighbour context (read-only):")

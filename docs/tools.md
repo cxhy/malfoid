@@ -91,6 +91,7 @@ the default `hp-fanfic`.
 | `atomic_io.py` | atomic state publication: exclusive same-directory temporary file, flush/fsync, `os.replace`; a failed write keeps the previous file |
 | `book_lock.py` | cross-process advisory locks: exclusive book/series locks for modifying runs, shared locks for read-only runs, owner record and `--lock-wait`; converters lock their output root |
 | `token_budget.py` | shared deterministic token estimator |
+| `glossary_render.py` | structured glossary term rendering: aliases, gender, type, forbidden targets and capped notes, shared by translation, review and evidence prompts |
 | `model_api.py` | local OpenAI-compatible model endpoint; routes through the shared transport |
 | `model_transport.py` | shared chat-completion transport: transient-error classification, bounded backoff, `Retry-After`, retry events in `work_temp/retry.jsonl`; permanent failures raise immediately |
 | `profile_rules.py` | resolve the active profile and compose stage rules |

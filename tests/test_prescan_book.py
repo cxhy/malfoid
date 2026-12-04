@@ -315,3 +315,68 @@ def test_run_prescan_injects_profile_rules_and_binds_identity(tmp_path: Path) ->
     third = FakeClient()
     prescan_book.run_prescan(book, third, cache_identity="model-b|low|1024")
     assert third.digest_calls() == 2
+
+
+def _write_book_glossary(book: Path, terms: list[dict]) -> None:
+    glossary = book_state.empty_glossary()
+    glossary["terms"] = terms
+    path = book / "work_temp" / "glossary.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(glossary, ensure_ascii=False), encoding="utf-8")
+
+
+def test_bible_prompt_injects_recurring_glossary_terms(tmp_path: Path) -> None:
+    root = _series(tmp_path)
+    book = book_state.resolve_book(root, 1)
+    source = "# 第一章 开端\n\nDracaena waited.\n\nDracaena spoke.\n\nQuirrell left.\n"
+    _ingest(book, tmp_path, source)
+    _write_book_glossary(
+        book,
+        [
+            {
+                "source": "Dracaena",
+                "target": "德拉科妮娅",
+                "aliases": ["Dracaena"],
+                "gender": "female",
+                "notes": "女性德拉科；代词她。",
+            },
+            {
+                "source": "Quirrell",
+                "target": "奇洛",
+                "aliases": ["Quirrell"],
+            },
+        ],
+    )
+    client = FakeClient()
+    prescan_book.run_prescan(book, client, cache_identity="model|none|1024")
+    bible_prompts = [prompt for prompt in client.calls if "TASK: STORY_BIBLE" in prompt]
+    assert bible_prompts
+    prompt = bible_prompts[0]
+    assert "Dracaena => 德拉科妮娅" in prompt
+    assert "gender: female" in prompt
+    assert "女性德拉科" in prompt
+    assert "Quirrell" not in prompt
+
+
+def test_glossary_change_invalidates_bible_cache_but_not_digests(tmp_path: Path) -> None:
+    root = _series(tmp_path)
+    book = book_state.resolve_book(root, 1)
+    source = "# 第一章 开端\n\nDracaena waited.\n\nDracaena spoke.\n"
+    _ingest(book, tmp_path, source)
+    _write_book_glossary(
+        book,
+        [{"source": "Dracaena", "target": "德拉科妮娅", "aliases": ["Dracaena"]}],
+    )
+    first = FakeClient()
+    prescan_book.run_prescan(book, first, cache_identity="model|none|1024")
+
+    _write_book_glossary(
+        book,
+        [{"source": "Dracaena", "target": "德拉科尼娅", "aliases": ["Dracaena"]}],
+    )
+    second = FakeClient()
+    prescan_book.run_prescan(book, second, cache_identity="model|none|1024")
+    assert second.digest_calls() == 0
+    assert len(second.calls) == 3
+    bible_prompts = [prompt for prompt in second.calls if "TASK: STORY_BIBLE" in prompt]
+    assert bible_prompts and "Dracaena => 德拉科尼娅" in bible_prompts[0]

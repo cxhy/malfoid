@@ -21,8 +21,10 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import atomic_io
+import batch_translate
 import book_lock
 import book_state
+import glossary_render
 import profile_rules
 import segment_state
 from model_client import ask_text
@@ -283,6 +285,36 @@ def _write_artifact(path: Path, title: str, body: str) -> Path:
     return path
 
 
+def _source_corpus(book_dir: Path) -> str:
+    meta = _read_meta(book_dir)
+    parts: list[str] = []
+    for number in _meta_chapter_numbers(meta):
+        chapter = segment_state.load_chapter(segment_state.chapter_path(book_dir, number))
+        parts.append(chapter_source_text(chapter))
+    return "\n".join(parts)
+
+
+def _recurring_glossary_text(book_dir: Path) -> str:
+    """Render glossary terms that occur at least twice in the book source.
+
+    One-off names are skipped so they do not consume the bible prompt budget.
+    """
+    terms = book_state.load_context_terms(book_dir)
+    if not terms:
+        return ""
+    corpus = _source_corpus(book_dir)
+    lines: list[str] = []
+    for term in terms:
+        if batch_translate.term_occurrence_count(term, corpus) < 2:
+            continue
+        line = glossary_render.term_line(term)
+        if line:
+            lines.append(line)
+        if len(lines) >= 120:
+            break
+    return "\n".join(lines)
+
+
 def _merge_context(context: str) -> str:
     return f"Use this complete book digest as the only source:\n\n{context}"
 
@@ -305,8 +337,9 @@ def prescan_identity(
     base: str = "",
     digest_rules: str = "",
     bible_rules: str = "",
+    glossary_text: str = "",
 ) -> str:
-    """Bind cached prescan work to the prompt, profile and model identity."""
+    """Bind cached prescan work to the prompt, profile, glossary and model identity."""
     manifest = profile_rules.load_profile(work_dir=book_dir)
     payload = [
         PRESCAN_CACHE_VERSION,
@@ -315,6 +348,7 @@ def prescan_identity(
         base,
         segment_state.source_hash(digest_rules),
         segment_state.source_hash(bible_rules),
+        segment_state.source_hash(glossary_text),
     ]
     encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()[:16]
@@ -340,15 +374,19 @@ def run_prescan(
     book_state.sync_glossary(book_dir)
     digest_rules = profile_rules.section("prescan_digest", work_dir=book_dir)
     bible_rules = profile_rules.section("story_bible", work_dir=book_dir)
-    identity = prescan_identity(book_dir, cache_identity, digest_rules, bible_rules)
+    digest_identity = prescan_identity(book_dir, cache_identity, digest_rules)
+    glossary_text = _recurring_glossary_text(book_dir)
+    artifact_identity = prescan_identity(
+        book_dir, cache_identity, digest_rules, bible_rules, glossary_text
+    )
     digests = run_digests(
-        book_dir, client, workers=workers, identity=identity, digest_rules=digest_rules
+        book_dir, client, workers=workers, identity=digest_identity, digest_rules=digest_rules
     )
     context = _digest_context(digests)
     title = _book_title(book_dir)
     context_hash = segment_state.source_hash(context)
     cache_dir = prescan_dir(book_dir) / "cache"
-    suffix = f"-{identity}"
+    suffix = f"-{artifact_identity}"
 
     style = _ask_cached(
         client,
@@ -366,6 +404,11 @@ def run_prescan(
         "ending state and relationships. Do not import canon events.\n\n"
         f"{_merge_context(context)}",
     )
+    glossary_block = (
+        f"Glossary (canonical names, use these targets):\n{glossary_text}\n\n"
+        if glossary_text
+        else ""
+    )
     bible = _ask_cached(
         client,
         cache_dir / f"{context_hash}{suffix}-bible.md",
@@ -373,6 +416,7 @@ def run_prescan(
         "Write a book story bible for a translator: characters, names, pronouns, "
         "settings, timeline, AU rules and canon divergences.\n\n"
         f"{bible_rules}\n\n"
+        f"{glossary_block}"
         f"{_merge_context(context)}",
     )
 

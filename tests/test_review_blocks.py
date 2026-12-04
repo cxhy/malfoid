@@ -679,3 +679,36 @@ def test_run_review_reuses_cache_only_for_the_same_identity(tmp_path: Path) -> N
         cache_identity="model-b",
     )
     assert len(other_client.calls) == 1
+
+
+def test_review_glossary_renders_gender_and_notes() -> None:
+    text = review_blocks._glossary_text(
+        [
+            {
+                "source": "Dracaena",
+                "target": "德拉科妮娅",
+                "aliases": ["Dracaena"],
+                "gender": "female",
+                "notes": "女性德拉科；代词她。",
+            }
+        ]
+    )
+    assert "gender: female" in text
+    assert "note: 女性德拉科" in text
+
+
+def test_block_cache_key_changes_with_glossary_metadata() -> None:
+    block = [_segment(0, "Dracaena waited.", "德拉科妮娅等待着。")]
+    first = review_blocks.block_cache_key(
+        block,
+        glossary=review_blocks._glossary_text(
+            [{"source": "Dracaena", "target": "德拉科妮娅", "gender": "female"}]
+        ),
+    )
+    second = review_blocks.block_cache_key(
+        block,
+        glossary=review_blocks._glossary_text(
+            [{"source": "Dracaena", "target": "德拉科妮娅", "gender": "male"}]
+        ),
+    )
+    assert first != second

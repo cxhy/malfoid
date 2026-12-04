@@ -268,3 +268,28 @@ def test_translate_batch_calls_on_batch_for_each_planned_batch() -> None:
     assert len(seen) == 2
     assert sum(len(batch) for batch in seen) == 4
     assert len(results) == 4
+
+
+def test_batch_prompt_renders_glossary_metadata() -> None:
+    segments = [{"index": 0, "kind": "text", "source": "Dracaena waited.", "target": None}]
+    prompt = batch_translate.build_batch_prompt(
+        segments,
+        glossary_terms=[
+            {
+                "source": "Dracaena",
+                "target": "德拉科妮娅",
+                "aliases": ["Dracaena"],
+                "gender": "female",
+                "notes": "女性德拉科；代词她。",
+            }
+        ],
+    )
+    assert "Dracaena => 德拉科妮娅" in prompt
+    assert "gender: female" in prompt
+    assert "note: 女性德拉科" in prompt
+
+
+def test_term_occurrence_count_handles_aliases_and_boundaries() -> None:
+    term = {"source": "Ron", "aliases": ["Ronald"]}
+    text = "Ron waited. Ronald spoke. Wrong turn."
+    assert batch_translate.term_occurrence_count(term, text) == 2
