@@ -198,6 +198,10 @@ Output handling:
   segment a bounded number of times.
 - `--max-calls` (default 128) bounds total calls per block; `--max-review-segments`
   (default 40) caps segments per prompt.
+- Every round updates `translation/review/issue_ledger.json`: confirmed and unresolved
+  observations, `not_rereported` after a full-scope round, `dismissed` on rejection,
+  and fix outcomes (`fixed`, `still_failing`, `manual_edit`). The ledger is advisory
+  and never edits text; `issue_ledger.py` reads it.
 - Raw failure responses go to `work_temp/review_traces/`; completed blocks are cached
   under `work_temp/review_cache/` by content, rules, glossary and model/recovery
   identity, so a model or effort change invalidates the cache.

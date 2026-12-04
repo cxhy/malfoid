@@ -27,6 +27,7 @@ from typing import Any
 import align_glossary
 import book_lock
 import book_state
+import issue_ledger
 import segment_state
 from batch_translate import relevant_glossary_terms
 from model_client import call_client
@@ -597,6 +598,12 @@ def apply_fixes(
         if changed and not dry_run:
             segment_state.save_chapter(path, chapter)
             _save_state(state_path, state)
+    if not dry_run and records:
+        issue_ledger.ingest_fix(
+            book_dir,
+            records,
+            round_label="fix@" + time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        )
     failed_records = [record for record in records if record.get("status") == "failed"]
     queue_dir = book_dir / "work_temp" / "fix_review"
     queue_json = queue_md = None

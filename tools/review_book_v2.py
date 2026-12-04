@@ -20,6 +20,7 @@ from typing import Any
 
 import book_lock
 import book_state
+import issue_ledger
 import model_transport
 import preflight_model
 import review_blocks
@@ -277,6 +278,16 @@ def review_book(
     summary = review_reports.write_review_reports(
         book, local_reviews, evidence_result=evidence, report_dir=report_dir
     )
+    effective_report = report_dir or review_reports.review_dir(book)
+    round_label = f"{effective_report.name}@{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}"
+    ledger_summary = issue_ledger.ingest_review(
+        book,
+        chapters,
+        evidence.get("candidates") or [],
+        scope_chapters=[chapter.get("chapter") for chapter in chapters],
+        round_label=round_label,
+        full_scope=limit_blocks is None,
+    )
     return {
         "book_dir": str(book),
         "advisory": True,
@@ -286,6 +297,7 @@ def review_book(
         "reviews": local_reviews,
         "evidence": evidence,
         "summary": summary,
+        "issue_ledger": ledger_summary,
         "untraceable_issues": untraceable_issues + untraceable_candidates,
     }
 

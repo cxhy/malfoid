@@ -294,8 +294,9 @@ format annotation alignment. Malfoid keeps its file-based, per-book workflow.
 
 ### 7.4 Next candidates after the P0 fixes
 
-Implemented 2026-12-04: cross-process book/series locks on every entry point and
-classified transport retries with backoff and a retry event log.
+Implemented 2026-12-04: cross-process book/series locks on every entry point,
+classified transport retries with backoff and a retry event log, and a cross-round
+issue lifecycle ledger.
 
 - **Cross-process book lock.** Atomic publication prevents torn files but not lost
   updates: two modifying runs can load the same chapter, write different targets and
