@@ -34,7 +34,7 @@ FOUR_WAY_GAIN = 2.4
 
 def _timed_call(base: str, key: str, model: str, effort: str, max_tokens: int) -> float:
     started = time.time()
-    text, _ = call(base, key, model, PROMPT, effort, max_tokens)
+    text, _ = call(base, key, model, PROMPT, effort, max_tokens, attempts=1)
     elapsed = time.time() - started
     if not str(text).strip():
         raise RuntimeError("probe returned empty text")

@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import book_lock
 import book_state
 import build_html
 import segment_state
@@ -118,6 +119,25 @@ def _merge_glossary(book_dir: Path) -> dict[str, Any] | None:
     return {"merge": merge, "synced_books": synced}
 
 
+def _run_locked(book_dir: Path, command: str, action, wait):
+    """Serialize delivery against writers of this book and its series."""
+    book = Path(book_dir)
+    root = book.parent.parent
+    if book_state.is_series_root(root):
+        series = book_state.load_series(root)
+        books: list[Path] = []
+        for entry in series.get("books") or []:
+            number = entry.get("number")
+            if not isinstance(number, int):
+                continue
+            try:
+                books.append(book_state.resolve_book(root, number))
+            except FileNotFoundError:
+                continue
+        return book_lock.run_series_books(root, books, command, action, wait=wait)
+    return book_lock.run_book(book, command, action, wait=wait)
+
+
 def _ensure_meta(book_dir: Path, title: str, author: str) -> None:
     meta = _read_meta(book_dir)
     meta["title"] = title
@@ -139,9 +159,7 @@ def delivery_paths(book_dir: Path, title: str) -> tuple[Path, Path]:
     return output_dir / f"{name}.md", output_dir / f"{name}.html"
 
 
-def chapter_delivery_paths(
-    book_dir: Path, title: str, chapter: int | float
-) -> tuple[Path, Path]:
+def chapter_delivery_paths(book_dir: Path, title: str, chapter: int | float) -> tuple[Path, Path]:
     """Return the Markdown and HTML delivery paths for one chapter."""
     output_dir = Path(book_dir) / "translation"
     name = safe_title(title)
@@ -334,9 +352,7 @@ def write_chapter_delivery(
         markdown_path.write_text(markdown, encoding="utf-8")
         chapter_title = f"{resolved_title} - Ch {segment_state.chapter_slug(number)}"
         build_html.build_from(book, markdown_path, html_path, chapter_title)
-        deliveries.append(
-            ChapterDelivery(chapter=number, markdown=markdown_path, html=html_path)
-        )
+        deliveries.append(ChapterDelivery(chapter=number, markdown=markdown_path, html=html_path))
     return ChapterDeliveryResult(
         title=resolved_title,
         chapters=deliveries,
@@ -471,6 +487,7 @@ def main(argv: list[str] | None = None) -> None:
         default=3,
         help="minimum source occurrences for a coverage error (default: 3)",
     )
+    book_lock.add_lock_wait_argument(parser)
     args = parser.parse_args(argv)
     chapters = None
     if args.chapters is not None:
@@ -483,17 +500,22 @@ def main(argv: list[str] | None = None) -> None:
             parser.error("--chapters requires at least one chapter number")
     if chapters:
         try:
-            chapter_result = write_chapter_delivery(
+            chapter_result = _run_locked(
                 args.book_dir,
-                chapters=chapters,
-                title=args.title,
-                author=args.author,
-                verify=not args.skip_verify,
-                merge_glossary=not args.skip_glossary_merge,
-                strict_glossary=not args.allow_glossary_conflicts,
-                strict_coverage=False if args.allow_coverage_gaps else None,
-                min_coverage_count=args.coverage_min_count,
-                strict_translation_coverage=args.strict_translation_coverage,
+                "delivery",
+                lambda: write_chapter_delivery(
+                    args.book_dir,
+                    chapters=chapters,
+                    title=args.title,
+                    author=args.author,
+                    verify=not args.skip_verify,
+                    merge_glossary=not args.skip_glossary_merge,
+                    strict_glossary=not args.allow_glossary_conflicts,
+                    strict_coverage=False if args.allow_coverage_gaps else None,
+                    min_coverage_count=args.coverage_min_count,
+                    strict_translation_coverage=args.strict_translation_coverage,
+                ),
+                args.lock_wait,
             )
         except GlossaryConflictError as exc:
             print(json.dumps(exc.merge, ensure_ascii=False, indent=2))
@@ -505,8 +527,7 @@ def main(argv: list[str] | None = None) -> None:
             parser.error(str(exc))
         if chapter_result.glossary_merge is not None:
             print(
-                "glossary merge: "
-                + json.dumps(chapter_result.glossary_merge, ensure_ascii=False)
+                "glossary merge: " + json.dumps(chapter_result.glossary_merge, ensure_ascii=False)
             )
         for item in chapter_result.chapters:
             print(f"markdown: {item.markdown}")
@@ -515,18 +536,23 @@ def main(argv: list[str] | None = None) -> None:
 
     split_chars = None if args.no_split_md else args.split_md_chars
     try:
-        result = write_delivery(
+        result = _run_locked(
             args.book_dir,
-            title=args.title,
-            author=args.author,
-            split_chars=split_chars,
-            split_mode=args.split_mode,
-            verify=not args.skip_verify,
-            merge_glossary=not args.skip_glossary_merge,
-            strict_glossary=not args.allow_glossary_conflicts,
-            strict_coverage=False if args.allow_coverage_gaps else None,
-            min_coverage_count=args.coverage_min_count,
-            strict_translation_coverage=args.strict_translation_coverage,
+            "delivery",
+            lambda: write_delivery(
+                args.book_dir,
+                title=args.title,
+                author=args.author,
+                split_chars=split_chars,
+                split_mode=args.split_mode,
+                verify=not args.skip_verify,
+                merge_glossary=not args.skip_glossary_merge,
+                strict_glossary=not args.allow_glossary_conflicts,
+                strict_coverage=False if args.allow_coverage_gaps else None,
+                min_coverage_count=args.coverage_min_count,
+                strict_translation_coverage=args.strict_translation_coverage,
+            ),
+            args.lock_wait,
         )
     except GlossaryConflictError as exc:
         print(json.dumps(exc.merge, ensure_ascii=False, indent=2))
@@ -535,10 +561,7 @@ def main(argv: list[str] | None = None) -> None:
         print(json.dumps(exc.report, ensure_ascii=False, indent=2))
         raise SystemExit(1)
     if result.glossary_merge is not None:
-        print(
-            "glossary merge: "
-            + json.dumps(result.glossary_merge, ensure_ascii=False)
-        )
+        print("glossary merge: " + json.dumps(result.glossary_merge, ensure_ascii=False))
     print(f"markdown: {result.markdown}")
     print(f"html: {result.html}")
     for path in result.markdown_parts:

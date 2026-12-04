@@ -31,6 +31,7 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+import book_lock
 from bs4 import BeautifulSoup
 
 HEADING_RE = re.compile(r"^\s{0,20}(\d{1,2})\.\u200b?\s*(.+?)\s*$")
@@ -265,10 +266,16 @@ def main() -> None:
     ap.add_argument("--meta-from", type=Path, help="AO3 HTML export to copy metadata from")
     ap.add_argument("--work-id", help="AO3 work id (overrides metadata)")
     ap.add_argument("--force", action="store_true", help="overwrite an existing work directory")
+    book_lock.add_lock_wait_argument(ap)
     args = ap.parse_args()
     if not args.pdf.is_file():
         sys.exit(f"Not found: {args.pdf}")
-    work_dir = convert(args.pdf, args.root, args.meta_from, args.work_id, args.force)
+    work_dir = book_lock.run_path(
+        args.root,
+        "convert",
+        lambda: convert(args.pdf, args.root, args.meta_from, args.work_id, args.force),
+        wait=args.lock_wait,
+    )
     meta = json.loads((work_dir / "meta.json").read_text(encoding="utf-8"))
     print(f"{work_dir}")
     print(f"  title:    {meta['title']}")

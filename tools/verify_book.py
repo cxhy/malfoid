@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 import align_glossary
+import book_lock
 import book_state
 import profile_rules
 import segment_state
@@ -33,12 +34,12 @@ class DeliveryVerificationError(RuntimeError):
 
     def __init__(self, report: dict[str, Any]) -> None:
         self.report = report
-        super().__init__(f"delivery verification failed: {len(report.get('errors') or [])} error(s)")
+        super().__init__(
+            f"delivery verification failed: {len(report.get('errors') or [])} error(s)"
+        )
 
 
-def _chapters(
-    book_dir: Path, chapters: list[int | float] | None = None
-) -> list[dict[str, Any]]:
+def _chapters(book_dir: Path, chapters: list[int | float] | None = None) -> list[dict[str, Any]]:
     chapters_dir = Path(book_dir) / "source" / segment_state.CHAPTERS_DIR
 
     def sort_key(path: Path) -> float:
@@ -50,10 +51,7 @@ def _chapters(
         wanted = sorted({segment_state.chapter_number(value) for value in chapters})
         if not wanted:
             raise ValueError("chapter selection is empty")
-        by_number = {
-            segment_state.chapter_number(path.stem.split("-")[-1]): path
-            for path in paths
-        }
+        by_number = {segment_state.chapter_number(path.stem.split("-")[-1]): path for path in paths}
         missing = [value for value in wanted if value not in by_number]
         if missing:
             raise ValueError(f"chapter state not found: {missing}")
@@ -119,9 +117,7 @@ def verify_book(
                                 "target": heading_target,
                             }
                         )
-                    if not (
-                        heading_target.startswith("第") and heading_target.endswith("章")
-                    ):
+                    if not (heading_target.startswith("第") and heading_target.endswith("章")):
                         warnings.append(
                             {
                                 "kind": "heading_shape",
@@ -174,9 +170,7 @@ def verify_book(
             errors.append({"kind": "forbidden_name", "name": name, "count": blob.count(name)})
     if profile_rules.female_draco(work_dir=book) and BARE_DRACO.search(blob):
         matches = BARE_DRACO.findall(blob)
-        errors.append(
-            {"kind": "bare_draco", "name": "德拉科", "count": len(matches)}
-        )
+        errors.append({"kind": "bare_draco", "name": "德拉科", "count": len(matches)})
 
     english_blob = blob
     for phrase in profile_rules.foreign_text_allowlist(work_dir=book):
@@ -188,13 +182,9 @@ def verify_book(
     errors.extend(alignment["errors"])
     warnings.extend(alignment["warnings"])
     if strict_coverage:
-        errors.extend(
-            {"kind": "glossary_coverage", **item} for item in coverage["missing"]
-        )
+        errors.extend({"kind": "glossary_coverage", **item} for item in coverage["missing"])
 
-    translation = translation_coverage.coverage_report(
-        book, chapters=requested_chapters
-    )
+    translation = translation_coverage.coverage_report(book, chapters=requested_chapters)
     errors.extend(translation["errors"])
     warnings.extend(translation["warnings"])
     if strict_translation_coverage:
@@ -253,6 +243,7 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="treat short targets, fewer sentences and possible missing scene tails as errors",
     )
+    book_lock.add_lock_wait_argument(parser)
     args = parser.parse_args(argv)
     chapters = None
     if args.chapters is not None:
@@ -264,12 +255,18 @@ def main(argv: list[str] | None = None) -> None:
         if not chapters:
             parser.error("--chapters requires at least one chapter number")
     try:
-        report = verify_book(
+        report = book_lock.run_book(
             args.book_dir,
-            chapters=chapters,
-            strict_coverage=args.strict_coverage,
-            min_coverage_count=args.coverage_min_count,
-            strict_translation_coverage=args.strict_translation_coverage,
+            "verify",
+            lambda: verify_book(
+                args.book_dir,
+                chapters=chapters,
+                strict_coverage=args.strict_coverage,
+                min_coverage_count=args.coverage_min_count,
+                strict_translation_coverage=args.strict_translation_coverage,
+            ),
+            exclusive=False,
+            wait=args.lock_wait,
         )
     except ValueError as exc:
         parser.error(str(exc))

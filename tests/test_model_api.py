@@ -13,7 +13,7 @@ def test_make_client_writes_usage_log(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(
         model_api,
         "call",
-        lambda *args: ("译文", {"total_tokens": 7, "finish_reason": "stop"}),
+        lambda *args, **kwargs: ("译文", {"total_tokens": 7, "finish_reason": "stop"}),
     )
     log = tmp_path / "usage.jsonl"
     client = model_api.make_client("model", "low", 1000, usage_log=log)

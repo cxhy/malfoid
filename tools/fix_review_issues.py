@@ -24,10 +24,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import align_glossary
+import book_lock
 import book_state
 import segment_state
 from batch_translate import relevant_glossary_terms
-import align_glossary
 from model_client import call_client
 from profile_rules import section
 
@@ -78,9 +79,7 @@ def classify_issue(issue: dict[str, Any]) -> tuple[str, str]:
     """Normalize an issue category/severity, inferring missing values from text."""
     category = str(issue.get("category") or "").strip().lower()
     severity = str(issue.get("severity") or "").strip().lower()
-    text = " ".join(
-        str(issue.get(field) or "") for field in ("subject", "message", "proposal")
-    )
+    text = " ".join(str(issue.get(field) or "") for field in ("subject", "message", "proposal"))
     if category not in ALL_CATEGORIES:
         for candidate, pattern in CATEGORY_PATTERNS:
             if pattern.search(text):
@@ -222,7 +221,9 @@ def collect_targets(
                     "",
                     "",
                     [],
-                    review_target=review_targets.get((issue.get("chapter"), issue.get("segment_index")), ""),
+                    review_target=review_targets.get(
+                        (issue.get("chapter"), issue.get("segment_index")), ""
+                    ),
                 )
                 by_key[(chapter, index)] = target
             elif not target.review_target:
@@ -334,9 +335,7 @@ def parse_fix_output(raw: Any) -> str:
     return target.strip()
 
 
-def validate_fix(
-    target: FixTarget, fixed: str, glossary_terms: list[Any] | None = None
-) -> None:
+def validate_fix(target: FixTarget, fixed: str, glossary_terms: list[Any] | None = None) -> None:
     if FORBIDDEN.search(fixed):
         raise ValueError("fixed target contains a forbidden name")
     if ENGLISH.search(fixed):
@@ -369,9 +368,7 @@ def validate_fix(
         if not align_glossary._first_variant(term, target.current, protected):
             continue
         if not any(align_glossary._contains(fixed, form) for form in term.canonical_forms):
-            raise ValueError(
-                f"fixed target does not contain canonical target for {term.term_id!r}"
-            )
+            raise ValueError(f"fixed target does not contain canonical target for {term.term_id!r}")
 
 
 def _issue_hash(target: FixTarget) -> str:
@@ -458,7 +455,10 @@ def apply_fixes(
                     )
                     skipped_applied += 1
                     continue
-                if target.review_target.strip() and target.current.strip() != target.review_target.strip():
+                if (
+                    target.review_target.strip()
+                    and target.current.strip() != target.review_target.strip()
+                ):
                     records.append(
                         {
                             "chapter": chapter_number,
@@ -515,7 +515,10 @@ def apply_fixes(
                 )
                 skipped_applied += 1
                 continue
-            if target.review_target.strip() and target.current.strip() != target.review_target.strip():
+            if (
+                target.review_target.strip()
+                and target.current.strip() != target.review_target.strip()
+            ):
                 records.append(
                     {
                         "chapter": chapter_number,
@@ -659,6 +662,7 @@ def main() -> None:
         "--strict", action="store_true", help="exit non-zero when any segment fails"
     )
     parser.add_argument("--limit", type=int, default=0, help="fix at most N segments")
+    book_lock.add_lock_wait_argument(parser)
     args = parser.parse_args()
 
     book_dir = args.book_dir
@@ -682,17 +686,23 @@ def main() -> None:
         args.effort,
         args.max_tokens,
         usage_log=book_dir / "work_temp" / "usage.jsonl",
+        event_log=book_dir / "work_temp" / "retry.jsonl",
     )
     rules = section("translation", work_dir=book_dir)
     started = time.time()
-    result = apply_fixes(
+    result = book_lock.run_book(
         book_dir,
-        targets,
-        client,
-        rules=rules,
-        glossary_terms=glossary_terms,
-        retries=args.retries,
-        dry_run=args.dry_run,
+        "fix",
+        lambda: apply_fixes(
+            book_dir,
+            targets,
+            client,
+            rules=rules,
+            glossary_terms=glossary_terms,
+            retries=args.retries,
+            dry_run=args.dry_run,
+        ),
+        wait=args.lock_wait,
     )
     result["targets"] = len(targets)
     result["skipped"] = skipped

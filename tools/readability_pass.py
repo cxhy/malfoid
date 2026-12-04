@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any
 
 import batch_translate
+import book_lock
 import book_state
 import model_api
 import polish_batch
@@ -34,20 +35,13 @@ import segment_state
 from model_client import call_client
 
 DEFAULT_MAX_TOKENS = 8192
-DEFAULT_MODEL = os.environ.get(
-    "MALFOID_MODEL", "DeepSeek-V4.1-Flash-1017-TensorFold-Zig"
-)
+DEFAULT_MODEL = os.environ.get("MALFOID_MODEL", "DeepSeek-V4.1-Flash-1017-TensorFold-Zig")
 MAX_PROTOCOL_RETRIES = 2
 MAX_LENGTH_GROWTH = 0.2
 MIN_LENGTH_SLACK = 20
 
-EDIT_SYSTEM = (
-    "你是一位中文小说润色编辑。你只做最小表达修改，不改故事事实、人物、"
-    "术语或段落结构。"
-)
-FIDELITY_SYSTEM = (
-    "你是一位双语忠实度检查员。你只检查译文是否忠实于英文原文，不评价文风。"
-)
+EDIT_SYSTEM = "你是一位中文小说润色编辑。你只做最小表达修改，不改故事事实、人物、术语或段落结构。"
+FIDELITY_SYSTEM = "你是一位双语忠实度检查员。你只检查译文是否忠实于英文原文，不评价文风。"
 
 _JSON_OBJECT_RE = re.compile(r"\{.*\}", re.DOTALL)
 
@@ -80,7 +74,8 @@ def _window_target(window: dict[str, Any]) -> str:
 def _window_segments(chapter: dict[str, Any], window: dict[str, Any]) -> list[dict[str, Any]]:
     indices = {
         paragraph["segment_index"]
-        for paragraph in window["paragraphs"] + window.get("context_before", [])
+        for paragraph in window["paragraphs"]
+        + window.get("context_before", [])
         + window.get("context_after", [])
     }
     return [
@@ -103,9 +98,7 @@ def _numbered(items: list[dict[str, Any]]) -> list[str]:
     return [f"[{number}] {item['text']}" for number, item in enumerate(items, 1)]
 
 
-def build_edit_prompt(
-    window: dict[str, Any], source: str, issues: list[dict[str, Any]]
-) -> str:
+def build_edit_prompt(window: dict[str, Any], source: str, issues: list[dict[str, Any]]) -> str:
     lines = [
         "SOURCE 是英文原文，只作事实参考；TARGET WINDOW 是当前中文译文。",
         "ISSUES 是读者通顺检测发现的问题。只修 ISSUES 指出的表达问题，做最小改动。",
@@ -150,9 +143,7 @@ def parse_edits(text: str) -> list[dict[str, str]]:
             raise EditProtocolError("edit after must be a non-empty string")
         if not isinstance(reason, str) or not reason.strip():
             raise EditProtocolError("edit reason must be a non-empty string")
-        normalized.append(
-            {"before": before, "after": after, "reason": reason.strip()}
-        )
+        normalized.append({"before": before, "after": after, "reason": reason.strip()})
     return normalized
 
 
@@ -183,9 +174,7 @@ def edit_window(
 
 
 def _glossary_text(source: str, glossary_terms: list[Any] | None) -> str:
-    terms = batch_translate.relevant_glossary_terms(
-        [{"source": source}], glossary_terms
-    )
+    terms = batch_translate.relevant_glossary_terms([{"source": source}], glossary_terms)
     lines: list[str] = []
     for term in terms:
         if not isinstance(term, dict):
@@ -204,9 +193,7 @@ def _glossary_text(source: str, glossary_terms: list[Any] | None) -> str:
     return "\n".join(lines)
 
 
-def build_fidelity_prompt(
-    source: str, target: str, glossary: str | None = None
-) -> str:
+def build_fidelity_prompt(source: str, target: str, glossary: str | None = None) -> str:
     lines = [
         "Compare SOURCE and TARGET. Check only fidelity.",
         "Look for added or removed facts, numbers, names, speakers, negation, semantic reversal, and AU setting changes.",
@@ -215,18 +202,20 @@ def build_fidelity_prompt(
     ]
     if isinstance(glossary, str) and glossary.strip():
         lines.extend(["GLOSSARY (canonical targets):", glossary.strip()])
-    lines.extend([
-        "",
-        "SOURCE:",
-        source,
-        "",
-        "TARGET:",
-        target,
-        "",
-        "只输出 JSON，不要写其他内容：",
-        '{"faithful": true 或 false, "issues": [{"excerpt": "...", "problem": "..."}]}',
-        "faithful=false 必须至少有一条 issue；faithful=true 的 issues 必须为空数组。",
-    ])
+    lines.extend(
+        [
+            "",
+            "SOURCE:",
+            source,
+            "",
+            "TARGET:",
+            target,
+            "",
+            "只输出 JSON，不要写其他内容：",
+            '{"faithful": true 或 false, "issues": [{"excerpt": "...", "problem": "..."}]}',
+            "faithful=false 必须至少有一条 issue；faithful=true 的 issues 必须为空数组。",
+        ]
+    )
     return "\n".join(lines)
 
 
@@ -288,14 +277,8 @@ def check_fidelity(
     }
 
 
-def _paragraph_for_edit(
-    window: dict[str, Any], before: str
-) -> dict[str, Any] | None:
-    matches = [
-        paragraph
-        for paragraph in window["paragraphs"]
-        if before in paragraph["text"]
-    ]
+def _paragraph_for_edit(window: dict[str, Any], before: str) -> dict[str, Any] | None:
+    matches = [paragraph for paragraph in window["paragraphs"] if before in paragraph["text"]]
     if len(matches) != 1:
         return None
     return matches[0]
@@ -332,9 +315,7 @@ def _apply_window_edits(
             continue
         target = segment.get("target") or ""
         if target.count(edit["before"]) != 1:
-            failures.append(
-                f"before not unique in segment {segment_index}: {edit['before']}"
-            )
+            failures.append(f"before not unique in segment {segment_index}: {edit['before']}")
             continue
         original = target
         edited = target.replace(edit["before"], edit["after"], 1)
@@ -445,15 +426,16 @@ def run_chapter(
             continue
         source = _window_source(chapter, window)
         if not source.strip():
-            edit_records.append(
-                {"window_id": window["id"], "error": "empty source", "edits": []}
-            )
+            edit_records.append({"window_id": window["id"], "error": "empty source", "edits": []})
             continue
         edit_result = edit_window(edit_client, window, source, detection["issues"])
         edit_records.append(edit_result)
         if edit_result.get("error") or not edit_result.get("edits"):
             print(f"window {window['id']}: no usable edits")
-            _append_jsonl(progress_path, {"window_id": window["id"], "detection": detection, "edit": edit_result})
+            _append_jsonl(
+                progress_path,
+                {"window_id": window["id"], "detection": detection, "edit": edit_result},
+            )
             continue
         if not apply:
             continue
@@ -461,7 +443,15 @@ def run_chapter(
         if not applied["applied"]:
             edit_records[-1]["apply_failures"] = applied["failures"]
             print(f"window {window['id']}: apply failed")
-            _append_jsonl(progress_path, {"window_id": window["id"], "detection": detection, "edit": edit_result, "apply": applied})
+            _append_jsonl(
+                progress_path,
+                {
+                    "window_id": window["id"],
+                    "detection": detection,
+                    "edit": edit_result,
+                    "apply": applied,
+                },
+            )
             continue
         faithful = True
         for segment in applied["changed_segments"]:
@@ -489,7 +479,15 @@ def run_chapter(
             reverted_count += 1
             edit_records[-1]["reverted"] = True
             print(f"window {window['id']}: fidelity failed, reverted")
-            _append_jsonl(progress_path, {"window_id": window["id"], "detection": detection, "edit": edit_result, "reverted": True})
+            _append_jsonl(
+                progress_path,
+                {
+                    "window_id": window["id"],
+                    "detection": detection,
+                    "edit": edit_result,
+                    "reverted": True,
+                },
+            )
             continue
         if not backed_up:
             backup_dir.mkdir(parents=True, exist_ok=True)
@@ -499,13 +497,23 @@ def run_chapter(
         applied_count += 1
         edit_records[-1]["applied"] = True
         print(f"window {window['id']}: applied")
-        _append_jsonl(progress_path, {"window_id": window["id"], "detection": detection, "edit": edit_result, "applied": True})
+        _append_jsonl(
+            progress_path,
+            {
+                "window_id": window["id"],
+                "detection": detection,
+                "edit": edit_result,
+                "applied": True,
+            },
+        )
 
     after_text = _render_chapter(chapter)
     _write_json(output_dir / "windows.json", {"chapter": chapter_number, "windows": windows})
     _write_json(output_dir / "detection.json", {"chapter": chapter_number, "results": detections})
     _write_json(output_dir / "edits.json", {"chapter": chapter_number, "results": edit_records})
-    _write_json(output_dir / "fidelity.json", {"chapter": chapter_number, "results": fidelity_records})
+    _write_json(
+        output_dir / "fidelity.json", {"chapter": chapter_number, "results": fidelity_records}
+    )
     (output_dir / "chapter-before.md").write_text(before_text, encoding="utf-8")
     (output_dir / "chapter-after.md").write_text(after_text, encoding="utf-8")
     (output_dir / "diff.md").write_text(_diff(before_text, after_text), encoding="utf-8")
@@ -559,6 +567,7 @@ def main(argv: list[str] | None = None) -> None:
         help="comma-separated window ids to run (default: all)",
     )
     parser.add_argument("--output-dir", type=Path, default=None)
+    book_lock.add_lock_wait_argument(parser)
     args = parser.parse_args(argv)
 
     book_dir = args.book_dir
@@ -575,41 +584,51 @@ def main(argv: list[str] | None = None) -> None:
         args.effort,
         args.max_tokens,
         system=rc.SYSTEM,
+        usage_log=book_dir / "work_temp" / "readability_usage.jsonl",
+        event_log=book_dir / "work_temp" / "retry.jsonl",
     )
     client = model_api.make_client(
         args.model,
         args.effort,
         args.max_tokens,
         system=EDIT_SYSTEM,
+        usage_log=book_dir / "work_temp" / "readability_usage.jsonl",
+        event_log=book_dir / "work_temp" / "retry.jsonl",
     )
     fidelity_client = model_api.make_client(
         args.model,
         args.effort,
         args.max_tokens,
         system=FIDELITY_SYSTEM,
+        usage_log=book_dir / "work_temp" / "readability_usage.jsonl",
+        event_log=book_dir / "work_temp" / "retry.jsonl",
     )
     window_ids = None
     if args.window_ids:
-        window_ids = {
-            int(item.strip()) for item in args.window_ids.split(",") if item.strip()
-        }
+        window_ids = {int(item.strip()) for item in args.window_ids.split(",") if item.strip()}
     output_dir = args.output_dir or (book_dir / "work_temp" / "readability" / "pass")
     output_dir.mkdir(parents=True, exist_ok=True)
     results = []
     for path in paths:
         chapter = segment_state.load_chapter(path)
         chapter_dir = output_dir / f"ch-{segment_state.chapter_slug(chapter.get('chapter'))}"
-        result = run_chapter(
+        result = book_lock.run_book(
             book_dir,
-            path,
-            detection_client,
-            client,
-            fidelity_client,
-            apply=args.apply,
-            effort=args.effort,
-            model=args.model,
-            output_dir=chapter_dir,
-            window_ids=window_ids,
+            "readability",
+            lambda: run_chapter(
+                book_dir,
+                path,
+                detection_client,
+                client,
+                fidelity_client,
+                apply=args.apply,
+                effort=args.effort,
+                model=args.model,
+                output_dir=chapter_dir,
+                window_ids=window_ids,
+            ),
+            exclusive=args.apply,
+            wait=args.lock_wait,
         )
         results.append(result)
         print(json.dumps(result, ensure_ascii=False))

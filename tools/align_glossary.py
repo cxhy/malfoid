@@ -23,21 +23,46 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import book_lock
 import book_state
 import profile_rules
 import segment_state
 
-PROPER_NOUN_RE = re.compile(
-    r"\b(?:The\s+)?[A-Z][A-Za-z'’\-]*(?:\s+[A-Z][A-Za-z'’\-]*)*\b"
-)
+PROPER_NOUN_RE = re.compile(r"\b(?:The\s+)?[A-Z][A-Za-z'’\-]*(?:\s+[A-Z][A-Za-z'’\-]*)*\b")
 ACRONYM_RE = re.compile(r"\b[A-Z]{2,}\b")
 LOWERCASE_TOKEN_RE = re.compile(r"[a-z][A-Za-z'’\-]*")
 CHINESE_RUN_RE = re.compile(r"[\u4e00-\u9fff]{2,}")
 TARGET_SEPARATORS = ("·", "-", "—", "–", "/", "、")
 TARGET_SUFFIXES = (
-    "一家", "家族", "小姐", "先生", "夫人", "女士", "教授", "医院", "学校",
-    "学院", "城堡", "庄园", "商店", "球队", "课程", "咒语", "魔咒", "药水",
-    "列车", "站台", "街", "路", "村", "塔", "楼", "房间", "部门", "科室", "队",
+    "一家",
+    "家族",
+    "小姐",
+    "先生",
+    "夫人",
+    "女士",
+    "教授",
+    "医院",
+    "学校",
+    "学院",
+    "城堡",
+    "庄园",
+    "商店",
+    "球队",
+    "课程",
+    "咒语",
+    "魔咒",
+    "药水",
+    "列车",
+    "站台",
+    "街",
+    "路",
+    "村",
+    "塔",
+    "楼",
+    "房间",
+    "部门",
+    "科室",
+    "队",
 )
 
 ENGLISH_STOPWORDS = frozenset(
@@ -81,11 +106,11 @@ LEADING_NOISE = frozenset(
     support merry
     """.split()
 )
-PARTIAL_ENDINGS = frozenset(
-    "against of in on with and or for to from by at as the".split()
-)
+PARTIAL_ENDINGS = frozenset("against of in on with and or for to from by at as the".split())
 
-CHINESE_PARTICLES = frozenset("的了在是我你他她它们这那有不就都也还又很太更最会能要把被从到和与及或但而却才只再没吗呢吧啊呀哦嗯两")
+CHINESE_PARTICLES = frozenset(
+    "的了在是我你他她它们这那有不就都也还又很太更最会能要把被从到和与及或但而却才只再没吗呢吧啊呀哦嗯两"
+)
 CHINESE_STOPWORDS = frozenset(
     """
     一个 一些 一样 一起 一边 一切 一直 一般 一切 一下 一切 这个 那个 这些 那些
@@ -395,9 +420,7 @@ def _strip_titles(candidate: str) -> str:
     return " ".join(words)
 
 
-def _all_words_known(
-    words: list[str], covered: set[str], lowercase_counts: dict[str, int]
-) -> bool:
+def _all_words_known(words: list[str], covered: set[str], lowercase_counts: dict[str, int]) -> bool:
     for word in words:
         key = word.casefold()
         if key in covered or key in ENGLISH_STOPWORDS or lowercase_counts.get(key, 0) >= 2:
@@ -451,9 +474,7 @@ def _coverage_ignores(book: Path) -> set[str]:
     except (OSError, ValueError):
         return set()
     return {
-        str(value).casefold()
-        for value in data.get("coverage_ignore") or []
-        if str(value).strip()
+        str(value).casefold() for value in data.get("coverage_ignore") or [] if str(value).strip()
     }
 
 
@@ -483,9 +504,7 @@ def _is_common_candidate(candidate: str, lowercase_counts: dict[str, int]) -> bo
     common = []
     for word in words:
         key = word.casefold()
-        common.append(
-            key in ENGLISH_STOPWORDS or lowercase_counts.get(key, 0) >= 2
-        )
+        common.append(key in ENGLISH_STOPWORDS or lowercase_counts.get(key, 0) >= 2)
     return all(common)
 
 
@@ -619,15 +638,14 @@ def discover_variants(
                 for candidate in _chinese_candidates(target):
                     if any(candidate in form or form in candidate for form in term.canonical_forms):
                         continue
-                    if any(candidate in variant or variant in candidate for variant in term.forbidden):
-                        continue
                     if any(
-                        candidate in form or form in candidate for form in all_forms
+                        candidate in variant or variant in candidate for variant in term.forbidden
                     ):
                         continue
+                    if any(candidate in form or form in candidate for form in all_forms):
+                        continue
                     if any(
-                        candidate in variant or variant in candidate
-                        for variant in all_forbidden
+                        candidate in variant or variant in candidate for variant in all_forbidden
                     ):
                         continue
                     counts[candidate] = counts.get(candidate, 0) + 1
@@ -664,7 +682,9 @@ def _replacement_for(term: AlignmentTerm, variant: str) -> str | None:
         return full
     length = len(variant)
     distances = {abs(len(component) - length) for component in components}
-    closest = [component for component in components if abs(len(component) - length) == min(distances)]
+    closest = [
+        component for component in components if abs(len(component) - length) == min(distances)
+    ]
     if len(closest) != 1:
         return None
     return closest[0]
@@ -690,7 +710,7 @@ def _replace_variant_in_text(
                     prefix = full[:size]
                     break
         result.append(text[start:index])
-        result.append(full[len(prefix):] if prefix else replacement)
+        result.append(full[len(prefix) :] if prefix else replacement)
         start = index + len(variant)
         count += 1
     result.append(text[start:])
@@ -748,9 +768,7 @@ def apply_forbidden_replacements(
                             }
                         )
                         continue
-                    updated, count = _replace_variant_in_text(
-                        updated, variant, term, replacement
-                    )
+                    updated, count = _replace_variant_in_text(updated, variant, term, replacement)
                     if not count:
                         continue
                     replacements.append(
@@ -769,7 +787,9 @@ def apply_forbidden_replacements(
                 if not dry_run:
                     segment["target"] = updated
         if changed and not dry_run:
-            segment_state.save_chapter(segment_state.chapter_path(book, chapter["chapter"]), chapter)
+            segment_state.save_chapter(
+                segment_state.chapter_path(book, chapter["chapter"]), chapter
+            )
     return {
         "dry_run": dry_run,
         "replacements": replacements,
@@ -783,9 +803,7 @@ def apply_forbidden_replacements(
     }
 
 
-def restore_targets_from_archive(
-    book_dir: Path, archive_dir: Path
-) -> dict[str, Any]:
+def restore_targets_from_archive(book_dir: Path, archive_dir: Path) -> dict[str, Any]:
     """Restore targets segment-by-segment from an archived chapter snapshot.
 
     A segment is restored only when both ``index`` and ``source_hash`` match the
@@ -821,9 +839,7 @@ def restore_targets_from_archive(
             segment["target"] = target
             changed = True
             restored += 1
-            details.append(
-                {"chapter": current.get("chapter"), "index": segment.get("index")}
-            )
+            details.append({"chapter": current.get("chapter"), "index": segment.get("index")})
         if changed:
             segment_state.save_chapter(path, current)
     return {"restored": restored, "skipped": skipped, "details": details}
@@ -843,9 +859,7 @@ def report(
     coverage = coverage_report(book, glossary, chapters, min_count=min_count)
     errors = list(alignment["errors"])
     if strict_coverage:
-        errors.extend(
-            {"kind": "glossary_coverage", **item} for item in coverage["missing"]
-        )
+        errors.extend({"kind": "glossary_coverage", **item} for item in coverage["missing"])
     return {
         "book_dir": str(book),
         "ok": not errors,
@@ -894,24 +908,47 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="with --apply-forbidden, report replacements without writing",
     )
+    book_lock.add_lock_wait_argument(parser)
     args = parser.parse_args(argv)
     if args.restore_from_archive:
-        result = restore_targets_from_archive(args.book_dir, args.restore_from_archive)
+        result = book_lock.run_book(
+            args.book_dir,
+            "glossary_restore",
+            lambda: restore_targets_from_archive(args.book_dir, args.restore_from_archive),
+            wait=args.lock_wait,
+        )
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return
     if args.apply_forbidden:
-        result = apply_forbidden_replacements(args.book_dir, dry_run=args.dry_run)
+        result = book_lock.run_book(
+            args.book_dir,
+            "glossary_forbidden",
+            lambda: apply_forbidden_replacements(args.book_dir, dry_run=args.dry_run),
+            wait=args.lock_wait,
+        )
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return
     if args.discover:
         terms = book_state.load_glossary_terms(args.book_dir)
-        suggestions = discover_variants(args.book_dir, terms=terms)
+        suggestions = book_lock.run_book(
+            args.book_dir,
+            "glossary_discover",
+            lambda: discover_variants(args.book_dir, terms=terms),
+            exclusive=False,
+            wait=args.lock_wait,
+        )
         print(json.dumps(suggestions, ensure_ascii=False, indent=2))
         return
-    result = report(
+    result = book_lock.run_book(
         args.book_dir,
-        strict_coverage=args.strict_coverage,
-        min_count=args.min_count,
+        "glossary_report",
+        lambda: report(
+            args.book_dir,
+            strict_coverage=args.strict_coverage,
+            min_count=args.min_count,
+        ),
+        exclusive=False,
+        wait=args.lock_wait,
     )
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=2))

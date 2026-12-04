@@ -21,6 +21,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import atomic_io
+import book_lock
 import book_state
 import profile_rules
 import segment_state
@@ -439,18 +440,33 @@ def main() -> None:
     )
     ap.add_argument("--effort", default="none")
     ap.add_argument("--max-tokens", type=int, default=32768)
+    book_lock.add_lock_wait_argument(ap)
     args = ap.parse_args()
 
     from model_api import make_client
 
     client = make_client(args.model, args.effort, args.max_tokens)
-    result = run_prescan(
-        args.book_dir,
-        client,
-        workers=args.workers,
-        series_root=args.series_root,
-        cache_identity=f"{args.model}|{args.effort}|{args.max_tokens}",
-    )
+    series_root = args.series_root
+    if series_root is None:
+        candidate = args.book_dir.parent.parent
+        if book_state.is_series_root(candidate):
+            series_root = candidate
+
+    def action():
+        return run_prescan(
+            args.book_dir,
+            client,
+            workers=args.workers,
+            series_root=series_root,
+            cache_identity=f"{args.model}|{args.effort}|{args.max_tokens}",
+        )
+
+    if series_root is not None:
+        result = book_lock.run_book_series(
+            args.book_dir, series_root, "prescan", action, wait=args.lock_wait
+        )
+    else:
+        result = book_lock.run_book(args.book_dir, "prescan", action, wait=args.lock_wait)
     print(
         json.dumps(
             {

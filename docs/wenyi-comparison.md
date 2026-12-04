@@ -269,6 +269,9 @@ The upstream project is `BigDawnGhost/wenyi`; this reassessment reads commit `9f
 
 ### 7.3 Priorities
 
+Implemented 2026-12-04 (commit `899bed2`): cache identity, atomic state writes and
+prescan profile injection.
+
 1. **P0 — bind cache identity.** Add model, effort, prompt/profile version and digest
    policy to prescan and review cache keys. This is the cheapest correctness fix and
    matters immediately after a model change.
@@ -287,3 +290,45 @@ The upstream project is `BigDawnGhost/wenyi`; this reassessment reads commit `9f
 
 Not adopted: the importable SDK, SQL/Web/Desktop storage, EPUB/DOCX/PDF writers and
 format annotation alignment. Malfoid keeps its file-based, per-book workflow.
+
+
+### 7.4 Next candidates after the P0 fixes
+
+Implemented 2026-12-04: cross-process book/series locks on every entry point and
+classified transport retries with backoff and a retry event log.
+
+- **Cross-process book lock.** Atomic publication prevents torn files but not lost
+  updates: two modifying runs can load the same chapter, write different targets and
+  keep only the later write. Wenyi separates a run lock, short state locks, an events
+  lock and an assembly lock (`storage/locks.py`). A single advisory book lock around
+  translate/polish/fix/ingest/delivery would close the gap; per-file state locks can
+  follow if needed.
+- **Shared transient-error retry.** Wenyi classifies provider failures (408/409/429/5xx,
+  connection and timeout classes, `x-should-retry`) in one retry layer with backoff and
+  retry events; permanent transport errors are not retried (`llm/retrying.py`). Malfoid
+  retries protocol failures per batch but lets transport errors abort the run. Adding
+  classified retries with a retry event log would make unattended long runs survive
+  endpoint hiccups.
+- **Issue lifecycle ledger.** Record confirmed, fixed, not-rereported and still-failing
+  across review rounds, including the blind recheck result, so a later PASS cannot
+  erase history (`review/session.py`).
+- **Autofix publication journal.** Persist the before/after chain, decisions and target
+  hashes before writing, and treat an unrelated manual edit as a conflict rather than a
+  silent skip (`pipeline/autofix/autofix_publish.py`). Malfoid already checks the
+  review-time target and keeps an issue hash; the missing piece is the durable chain.
+- **Glossary recurrence filter.** Wenyi injects only existing terms that occur at least
+  twice in the source corpus, so one-off names do not consume extraction or translation
+  context (`steps/agents/glossary_extractor.py`). The same filter could apply to batch
+  glossary injection.
+- **Precision drafts.** Three independent drafts plus one synthesis for reveal-dense
+  chapters; expensive but optional (`pipeline/translate/precision.py`).
+- **Numbered output filenames.** Wenyi publishes a numbered filename instead of
+  overwriting an existing output unless overwrite is requested. Malfoid archives
+  manually; numbered delivery files would make accidental overwrite impossible.
+- **Structured progress events.** Wenyi emits JSON-serializable progress payloads with
+  chapter/batch locators (`docs/development/pipeline.md#progress-callbacks`); Malfoid
+  writes a final JSON summary and a progress JSONL, without a live structured stream.
+
+Still not worth adopting: the importable SDK, SQL/Web/Desktop storage, EPUB/DOCX/PDF
+writers, annotation alignment and the glossary fact journal. Their cost is tied to
+multi-user or multi-format products that Malfoid does not need.

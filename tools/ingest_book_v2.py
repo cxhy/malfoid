@@ -22,6 +22,7 @@ import argparse
 import json
 from pathlib import Path
 
+import book_lock
 import book_state
 import segment_state
 
@@ -77,19 +78,25 @@ def main() -> None:
     ap.add_argument("--source", type=Path, nargs="+", required=True)
     ap.add_argument("--chapter-offset", type=int, default=0)
     ap.add_argument("--incomplete", action="store_true")
+    book_lock.add_lock_wait_argument(ap)
     args = ap.parse_args()
 
-    summary = ingest_book(
+    summary = book_lock.run_series(
         args.series_root,
-        series_id=args.series_id,
-        title=args.title,
-        author=args.author,
-        book_number=args.book,
-        sources=args.source,
-        book_title=args.title_book,
-        source_url=args.source_url,
-        chapter_offset=args.chapter_offset,
-        complete=not args.incomplete,
+        "ingest",
+        lambda: ingest_book(
+            args.series_root,
+            series_id=args.series_id,
+            title=args.title,
+            author=args.author,
+            book_number=args.book,
+            sources=args.source,
+            book_title=args.title_book,
+            source_url=args.source_url,
+            chapter_offset=args.chapter_offset,
+            complete=not args.incomplete,
+        ),
+        wait=args.lock_wait,
     )
     print(json.dumps(summary, ensure_ascii=False, indent=2))
 

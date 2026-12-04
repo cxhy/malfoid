@@ -22,6 +22,7 @@ from typing import Any
 
 import align_glossary
 import batch_translate
+import book_lock
 import book_state
 import glossary_align_ai
 import polish_batch
@@ -42,9 +43,7 @@ def load_glossary_terms(book_dir: Path) -> list[dict[str, Any]]:
     return book_state.load_glossary_terms(book_dir)
 
 
-def _chapter_paths(
-    book_dir: Path, chapters: list[int | float] | None = None
-) -> list[Path]:
+def _chapter_paths(book_dir: Path, chapters: list[int | float] | None = None) -> list[Path]:
     return segment_state.resolve_chapter_paths(book_dir, chapters)
 
 
@@ -99,9 +98,7 @@ def translate_book(
     coverage = align_glossary.coverage_report(book_dir, terms, min_count=3)
     alignment: dict[str, Any] | None = None
     if coverage["missing"] and auto_align_glossary and _is_series_book(book_dir):
-        alignment = glossary_align_ai.align_book(
-            book_dir, alignment_client or client, min_count=3
-        )
+        alignment = glossary_align_ai.align_book(book_dir, alignment_client or client, min_count=3)
         terms = load_glossary_terms(book_dir)
         coverage = align_glossary.coverage_report(book_dir, terms, min_count=3)
         if coverage["missing"]:
@@ -126,7 +123,12 @@ def translate_book(
         if pending:
 
             def handle_batch(batch_results: list[dict[str, Any]]) -> None:
-                nonlocal translated, polished, chapter_translated, chapter_polished, chapter_failures
+                nonlocal \
+                    translated, \
+                    polished, \
+                    chapter_translated, \
+                    chapter_polished, \
+                    chapter_failures
                 stats = batch_translate.apply_targets(chapter, batch_results)
                 translated += stats["applied"]
                 chapter_translated += stats["applied"]
@@ -232,7 +234,9 @@ def main(argv: list[str] | None = None) -> None:
         "--glossary-alignment-effort", default="low", help="effort for AI glossary alignment"
     )
     ap.add_argument(
-        "--glossary-alignment-max-tokens", type=int, default=8192,
+        "--glossary-alignment-max-tokens",
+        type=int,
+        default=8192,
         help="max tokens for AI glossary alignment",
     )
     ap.add_argument(
@@ -240,6 +244,7 @@ def main(argv: list[str] | None = None) -> None:
         default=None,
         help="comma-separated chapter numbers to translate (default: all)",
     )
+    book_lock.add_lock_wait_argument(ap)
     args = ap.parse_args(argv)
     chapters = None
     if args.chapters is not None:
@@ -264,6 +269,7 @@ def main(argv: list[str] | None = None) -> None:
         args.effort,
         args.max_tokens,
         usage_log=args.book_dir / "work_temp" / "usage.jsonl",
+        event_log=args.book_dir / "work_temp" / "retry.jsonl",
     )
     alignment_client = None
     if not args.skip_glossary_alignment:
@@ -273,16 +279,22 @@ def main(argv: list[str] | None = None) -> None:
             args.glossary_alignment_max_tokens,
             usage_log=args.book_dir / "work_temp" / "glossary_alignment_usage.jsonl",
             system=glossary_align_ai.SYSTEM,
+            event_log=args.book_dir / "work_temp" / "retry.jsonl",
         )
-    summary = translate_book(
+    summary = book_lock.run_book(
         args.book_dir,
-        client,
-        budget=args.budget,
-        polish=not args.no_polish,
-        chapters=chapters,
-        max_seconds=args.max_seconds or None,
-        alignment_client=alignment_client,
-        auto_align_glossary=not args.skip_glossary_alignment,
+        "translate",
+        lambda: translate_book(
+            args.book_dir,
+            client,
+            budget=args.budget,
+            polish=not args.no_polish,
+            chapters=chapters,
+            max_seconds=args.max_seconds or None,
+            alignment_client=alignment_client,
+            auto_align_glossary=not args.skip_glossary_alignment,
+        ),
+        wait=args.lock_wait,
     )
     print(json.dumps(summary, ensure_ascii=False, indent=2))
     if summary.get("glossary_coverage_missing"):

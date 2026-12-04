@@ -20,6 +20,7 @@ import argparse
 import json
 from pathlib import Path
 
+import book_lock
 import book_state
 
 
@@ -47,6 +48,7 @@ def main() -> None:
         action="store_true",
         help="merge book-local terms into the series master before syncing",
     )
+    book_lock.add_lock_wait_argument(parser)
     args = parser.parse_args()
 
     path = args.path
@@ -77,7 +79,13 @@ def main() -> None:
                 continue
             root = book.parent.parent
             try:
-                counts = book_state.merge_glossary_back(root, number)
+                counts = book_lock.run_book_series(
+                    book,
+                    root,
+                    "glossary_merge",
+                    lambda: book_state.merge_glossary_back(root, number),
+                    wait=args.lock_wait,
+                )
             except FileNotFoundError as exc:
                 merges.append({"book_dir": str(book), "error": str(exc)})
                 continue
@@ -85,7 +93,12 @@ def main() -> None:
 
     results = []
     for book in books:
-        glossary_path = book_state.sync_glossary(book)
+        glossary_path = book_lock.run_book(
+            book,
+            "glossary_sync",
+            lambda: book_state.sync_glossary(book),
+            wait=args.lock_wait,
+        )
         terms = book_state.load_glossary_terms(book)
         results.append(
             {
@@ -98,9 +111,7 @@ def main() -> None:
     series_root = path if book_state.is_series_root(path) else path.parent.parent
     if book_state.is_series_root(series_root):
         global_terms = book_state.load_global_terms(series_root)
-        series_terms = list(
-            book_state._load_master(series_root).get("terms") or []
-        )
+        series_terms = list(book_state._load_master(series_root).get("terms") or [])
         _, global_conflicts = book_state.merge_global_series(global_terms, series_terms)
         payload["global_conflicts"] = global_conflicts
     if args.merge_back:

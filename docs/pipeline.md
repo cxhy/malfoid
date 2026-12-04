@@ -441,6 +441,23 @@ the endpoint supports at most four concurrent requests, and the probe never reco
 more. Only stages with a worker pool (prescan digests and review blocks) use the
 recommendation; translation, polish, fix and readability run batches serially.
 
+### Concurrency locks and transport retries
+
+Modifying runs hold an exclusive advisory lock (`book_lock.py`): translate, polish, fix,
+readability `--apply`, delivery, ingest, glossary merge/alignment and converters.
+Review, verify, export and read-only readability hold a shared lock, so they exclude
+writers but can run together. Delivery and glossary merge take the series lock plus all
+book locks; locks are acquired in sorted path order. A busy lock fails immediately with
+the owner record unless `--lock-wait` (or `MALFOID_LOCK_WAIT`) is set. A leftover lock
+file is harmless because `flock` releases on process exit.
+
+`model_transport.py` retries transient provider failures (408/409/429/5xx, timeouts and
+connection errors) with bounded backoff and jitter, honors `Retry-After`, and writes a
+row to `work_temp/retry.jsonl`. Permanent failures (400/401/403/404/422, certificate,
+invalid JSON) raise immediately. Preflight probes set attempts to 1 so latency
+measurements stay clean. Semantic protocol retries sit above transport retries, so the
+worst case multiplies; transport attempts default to 3.
+
 ## 11. Reasoning budget and overflow recovery
 
 Reasoning tokens count toward `max_tokens`. The model can spend the whole completion

@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 import batch_translate
+import book_lock
 import book_state
 import polish_batch
 import profile_rules
@@ -34,9 +35,7 @@ class TimeBudgetExceeded(RuntimeError):
     pass
 
 
-def _chapter_paths(
-    book_dir: Path, chapters: list[int | float] | None
-) -> list[Path]:
+def _chapter_paths(book_dir: Path, chapters: list[int | float] | None) -> list[Path]:
     return segment_state.resolve_chapter_paths(book_dir, chapters)
 
 
@@ -71,7 +70,9 @@ def repolish_book(
     glossary = book_state.load_glossary_terms(book_dir)
     paths = _chapter_paths(book_dir, chapters)
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    backup_dir = book_dir / "archive" / f"repolish-{timestamp}" / "source" / segment_state.CHAPTERS_DIR
+    backup_dir = (
+        book_dir / "archive" / f"repolish-{timestamp}" / "source" / segment_state.CHAPTERS_DIR
+    )
     progress_path = book_dir / "work_temp" / "repolish" / "progress.jsonl"
     started = time.time()
     polished = failures = 0
@@ -129,9 +130,7 @@ def repolish_book(
             errors = [result for result in results if result.get("error")]
             failures += len(errors)
             chapter_failures += len(errors)
-            failure_rows.extend(
-                {"chapter": chapter.get("chapter"), **result} for result in errors
-            )
+            failure_rows.extend({"chapter": chapter.get("chapter"), **result} for result in errors)
             segment_state.save_chapter(path, chapter)
             if max_seconds is not None and time.time() - started >= max_seconds:
                 raise TimeBudgetExceeded()
@@ -191,6 +190,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--chapters", default=None)
     ap.add_argument("--max-seconds", type=float, default=0)
     ap.add_argument("--dry-run", action="store_true")
+    book_lock.add_lock_wait_argument(ap)
     args = ap.parse_args(argv)
 
     chapters = None
@@ -219,15 +219,21 @@ def main(argv: list[str] | None = None) -> None:
             args.effort,
             args.max_tokens,
             usage_log=args.book_dir / "work_temp" / "usage.jsonl",
+            event_log=args.book_dir / "work_temp" / "retry.jsonl",
         )
-    summary = repolish_book(
+    summary = book_lock.run_book(
         args.book_dir,
-        client,
-        chapters=chapters,
-        budget=args.budget,
-        max_retries=args.max_retries,
-        max_seconds=args.max_seconds or None,
-        dry_run=args.dry_run,
+        "repolish",
+        lambda: repolish_book(
+            args.book_dir,
+            client,
+            chapters=chapters,
+            budget=args.budget,
+            max_retries=args.max_retries,
+            max_seconds=args.max_seconds or None,
+            dry_run=args.dry_run,
+        ),
+        wait=args.lock_wait,
     )
     print(json.dumps(summary, ensure_ascii=False, indent=2))
     if summary.get("failures"):

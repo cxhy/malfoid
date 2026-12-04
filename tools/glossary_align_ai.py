@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 import align_glossary
+import book_lock
 import book_state
 import segment_state
 from model_client import call_client
@@ -70,7 +71,9 @@ def _is_series_book(book: Path) -> bool:
 
 
 def _candidate_pattern(candidate: str) -> re.Pattern[str]:
-    return re.compile(r"(?<![A-Za-z0-9])" + re.escape(candidate) + r"(?![A-Za-z0-9])", re.IGNORECASE)
+    return re.compile(
+        r"(?<![A-Za-z0-9])" + re.escape(candidate) + r"(?![A-Za-z0-9])", re.IGNORECASE
+    )
 
 
 def _candidate_window(text: str, pattern: re.Pattern[str]) -> str:
@@ -120,11 +123,7 @@ def _related_terms(terms: list[dict[str, Any]], candidate: str) -> list[dict[str
         if any(
             needle in form.casefold()
             or form.casefold() in needle
-            or (
-                len(prefix_needle) >= 4
-                and len(form) >= 4
-                and form.casefold()[:4] == prefix_needle
-            )
+            or (len(prefix_needle) >= 4 and len(form) >= 4 and form.casefold()[:4] == prefix_needle)
             for form in forms
         ):
             related.append(
@@ -141,9 +140,7 @@ def _related_terms(terms: list[dict[str, Any]], candidate: str) -> list[dict[str
     return related
 
 
-def _prompt(
-    candidates: list[str], terms: list[dict[str, Any]], book: Path
-) -> str:
+def _prompt(candidates: list[str], terms: list[dict[str, Any]], book: Path) -> str:
     payload = []
     for candidate in candidates:
         payload.append(
@@ -153,12 +150,7 @@ def _prompt(
                 "related_terms": _related_terms(terms, candidate),
             }
         )
-    return (
-        INSTRUCTIONS
-        + "\nCandidates:\n"
-        + json.dumps(payload, ensure_ascii=False)
-        + "\n"
-    )
+    return INSTRUCTIONS + "\nCandidates:\n" + json.dumps(payload, ensure_ascii=False) + "\n"
 
 
 def _parse_json(text: str) -> dict[str, Any]:
@@ -250,9 +242,7 @@ def _resolve_alias_term_id(
         return None
 
     canonical_forms = [
-        str(value).strip()
-        for value in decision.get("canonical_forms") or []
-        if str(value).strip()
+        str(value).strip() for value in decision.get("canonical_forms") or [] if str(value).strip()
     ]
     canonical_matches: list[str] = []
     for canonical in canonical_forms:
@@ -299,9 +289,7 @@ def _validate(
             term_id = str(decision.get("term_id") or "").strip()
             resolved = _resolve_alias_term_id(term_id, decision, [*terms, *new_terms])
             if resolved is None:
-                raise GlossaryAlignmentError(
-                    f"alias decision names unknown term id: {term_id!r}"
-                )
+                raise GlossaryAlignmentError(f"alias decision names unknown term id: {term_id!r}")
             aliases.append({"term_id": resolved, "candidate": candidate})
             covered.add(candidate.casefold())
         elif action == "new":
@@ -310,17 +298,13 @@ def _validate(
             if not source:
                 raise GlossaryAlignmentError(f"new term has no source: {candidate!r}")
             if not target or not re.search(r"[\u4e00-\u9fff]", target):
-                raise GlossaryAlignmentError(
-                    f"new term target must be Chinese: {candidate!r}"
-                )
+                raise GlossaryAlignmentError(f"new term target must be Chinese: {candidate!r}")
             if re.search(r"[A-Za-z]", target):
                 raise GlossaryAlignmentError(
                     f"new term target must not contain English: {candidate!r}"
                 )
             if source in by_id:
-                raise GlossaryAlignmentError(
-                    f"new term id already exists; use alias: {source!r}"
-                )
+                raise GlossaryAlignmentError(f"new term id already exists; use alias: {source!r}")
             canonical = [
                 str(value).strip()
                 for value in decision.get("canonical_forms") or []
@@ -329,9 +313,7 @@ def _validate(
             if target not in canonical:
                 canonical.insert(0, target)
             aliases_out = [
-                str(value).strip()
-                for value in decision.get("aliases") or []
-                if str(value).strip()
+                str(value).strip() for value in decision.get("aliases") or [] if str(value).strip()
             ]
             term = {
                 "id": source,
@@ -357,9 +339,7 @@ def _validate(
         elif action == "unresolved":
             unresolved.append(candidate)
         else:
-            raise GlossaryAlignmentError(
-                f"unknown action for {candidate!r}: {action!r}"
-            )
+            raise GlossaryAlignmentError(f"unknown action for {candidate!r}: {action!r}")
     uncovered = [
         candidate for candidate in expected.values() if candidate.casefold() not in covered
     ]
@@ -382,8 +362,7 @@ def _apply(
     terms = list(data.get("terms") or [])
     by_id = {str(term.get("id") or ""): term for term in terms}
     merged_by_id = {
-        str(term.get("id") or ""): term
-        for term in book_state.load_glossary_terms(book)
+        str(term.get("id") or ""): term for term in book_state.load_glossary_terms(book)
     }
     for term in new_terms:
         if term["id"] in by_id:
@@ -419,9 +398,7 @@ def _apply(
     data["terms"] = terms
     if dry_run:
         return {"applied": False, "aliases": aliases, "new_terms": new_terms, "ignores": ignores}
-    master_path.write_text(
-        json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    master_path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     synced = []
     for path in sorted((series / book_state.BOOKS_DIR).glob("book-*")):
         if (path / "meta.json").is_file():
@@ -497,6 +474,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--max-tokens", type=int, default=DEFAULT_MAX_TOKENS)
     parser.add_argument("--min-count", type=int, default=3)
     parser.add_argument("--dry-run", action="store_true")
+    book_lock.add_lock_wait_argument(parser)
     args = parser.parse_args(argv)
     if not args.book_dir.is_dir():
         raise SystemExit(f"book dir not found: {args.book_dir}")
@@ -508,10 +486,19 @@ def main(argv: list[str] | None = None) -> None:
         args.max_tokens,
         usage_log=args.book_dir / "work_temp" / "glossary_alignment_usage.jsonl",
         system=SYSTEM,
+        event_log=args.book_dir / "work_temp" / "retry.jsonl",
     )
-    result = align_book(
-        args.book_dir, client, min_count=args.min_count, dry_run=args.dry_run
-    )
+    root = args.book_dir.parent.parent
+
+    def action():
+        return align_book(args.book_dir, client, min_count=args.min_count, dry_run=args.dry_run)
+
+    if book_state.is_series_root(root):
+        result = book_lock.run_book_series(
+            args.book_dir, root, "glossary_align", action, wait=args.lock_wait
+        )
+    else:
+        result = book_lock.run_book(args.book_dir, "glossary_align", action, wait=args.lock_wait)
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
 

@@ -11,8 +11,9 @@ import json
 import os
 import threading
 import time
-import urllib.request
 from pathlib import Path
+
+import model_transport
 
 MODELS = Path.home() / ".pi/agent/models.json"
 PROVIDER = "deepseek-v4-1-flash"
@@ -40,6 +41,9 @@ def call(
     effort: str,
     max_tokens: int,
     system: str = SYSTEM,
+    *,
+    attempts: int | None = None,
+    event_log: Path | None = None,
 ) -> tuple[str, dict]:
     body = {
         "model": model,
@@ -51,14 +55,16 @@ def call(
         "max_tokens": max_tokens,
         "reasoning_effort": effort,
     }
-    req = urllib.request.Request(
-        f"{base_url}/chat/completions",
-        data=json.dumps(body).encode(),
-        headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
-    )
     timeout = int(os.environ.get("MALFOID_TIMEOUT", "900"))
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        payload = json.loads(resp.read().decode("utf-8"))
+    payload = model_transport.post_chat(
+        base_url,
+        api_key,
+        body,
+        timeout,
+        attempts=attempts,
+        event_log=event_log,
+        label=model,
+    )
     text = payload["choices"][0]["message"].get("content") or ""
     usage = payload.get("usage") or {}
     usage["finish_reason"] = payload["choices"][0].get("finish_reason")
@@ -71,6 +77,9 @@ def make_client(
     max_tokens: int,
     usage_log: Path | None = None,
     system: str = SYSTEM,
+    *,
+    event_log: Path | None = None,
+    attempts: int | None = None,
 ):
     base_url, api_key = load_config()
     lock = threading.Lock()
@@ -94,7 +103,17 @@ def make_client(
 
     def client(prompt: str) -> str:
         started = time.time()
-        text, usage = call(base_url, api_key, model, prompt, effort, max_tokens, system)
+        text, usage = call(
+            base_url,
+            api_key,
+            model,
+            prompt,
+            effort,
+            max_tokens,
+            system,
+            attempts=attempts,
+            event_log=event_log,
+        )
         record(usage, prompt, time.time() - started)
         return text
 

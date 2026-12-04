@@ -37,6 +37,8 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+import book_lock
+
 CHAPTER_MARKER = re.compile(r"^\s*第\s*(\d+)\s*章[\s　]*(.*?)\s*$")
 RULE = re.compile(r"^\s*=+\s*$")
 YEAR = re.compile(r"^\s*(First|Second|Third|Fourth|Fifth|Sixth|Seventh)\b", re.IGNORECASE)
@@ -162,13 +164,21 @@ def main() -> None:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     ap.add_argument("input", type=Path, help="scraped .txt file or directory of parts")
-    ap.add_argument("--out", type=Path, default=None, help="output dir (default: <input parent>/normalized)")
+    ap.add_argument(
+        "--out", type=Path, default=None, help="output dir (default: <input parent>/normalized)"
+    )
     ap.add_argument("--force", action="store_true", help="overwrite an existing output dir")
+    book_lock.add_lock_wait_argument(ap)
     args = ap.parse_args()
     if not args.input.exists():
         sys.exit(f"Not found: {args.input}")
     out_dir = args.out or (args.input.parent / "normalized")
-    manifest = convert(args.input, out_dir, args.force)
+    manifest = book_lock.run_path(
+        out_dir,
+        "convert",
+        lambda: convert(args.input, out_dir, args.force),
+        wait=args.lock_wait,
+    )
 
     by_book: dict[int, list[dict]] = {}
     for record in manifest["chapters"]:

@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 import batch_translate
+import book_lock
 import preview_migration
 
 
@@ -137,15 +138,22 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--effort", default="low")
     parser.add_argument("--max-tokens", type=int, default=24000)
     parser.add_argument("--budget", type=int, default=batch_translate.DEFAULT_BATCH_BUDGET)
+    book_lock.add_lock_wait_argument(parser)
     args = parser.parse_args(argv)
 
     chunks = _chunk_values(args.chunks)
+    lock_dir = args.book_dir or args.work_dir
     if args.migrate_only:
-        migration = preview_migration.migrate_preview(
-            args.work_dir,
-            chunks,
-            book_dir=args.book_dir,
-            source_paths=args.source,
+        migration = book_lock.run_book(
+            lock_dir,
+            "preview_migrate",
+            lambda: preview_migration.migrate_preview(
+                args.work_dir,
+                chunks,
+                book_dir=args.book_dir,
+                source_paths=args.source,
+            ),
+            wait=args.lock_wait,
         )
         render = preview_migration.write_preview(migration.book_dir, output_dir=args.output_dir)
         print(json.dumps(migration.as_dict(), ensure_ascii=False, indent=2))
@@ -156,17 +164,22 @@ def main(argv: list[str] | None = None) -> None:
     client = LocalModelClient(args.model, args.effort, args.max_tokens)
     glossary_terms = load_glossary_terms(args.work_dir)
     context = build_neighbour_context(args.work_dir, chunks)
-    result = preview_migration.run_preview(
-        args.work_dir,
-        chunks,
-        book_dir=args.book_dir,
-        source_paths=args.source,
-        client=client,
-        polish=not args.no_polish,
-        output_dir=args.output_dir,
-        budget=args.budget,
-        glossary_terms=glossary_terms,
-        context=context,
+    result = book_lock.run_book(
+        lock_dir,
+        "preview",
+        lambda: preview_migration.run_preview(
+            args.work_dir,
+            chunks,
+            book_dir=args.book_dir,
+            source_paths=args.source,
+            client=client,
+            polish=not args.no_polish,
+            output_dir=args.output_dir,
+            budget=args.budget,
+            glossary_terms=glossary_terms,
+            context=context,
+        ),
+        wait=args.lock_wait,
     )
     summary: dict[str, Any] = {
         "migration": result.migration.as_dict(),

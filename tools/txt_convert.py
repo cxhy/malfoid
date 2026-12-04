@@ -32,6 +32,8 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+import book_lock
+
 MARKER = re.compile(r"^\s*===\s*(.*?)\s*===\s*$")
 
 
@@ -162,11 +164,23 @@ def main() -> None:
     ap.add_argument("--author", default="GuardBro")
     ap.add_argument("--url", default="https://www.wattpad.com/story/1667660966")
     ap.add_argument("--force", action="store_true", help="overwrite an existing work directory")
+    book_lock.add_lock_wait_argument(ap)
     args = ap.parse_args()
     if not args.input.exists():
         sys.exit(f"Not found: {args.input}")
-    work_dir = convert(
-        args.input, args.root, args.work_id, args.title, args.author, args.url, args.force
+    work_dir = book_lock.run_path(
+        args.root,
+        "convert",
+        lambda: convert(
+            args.input,
+            args.root,
+            args.work_id,
+            args.title,
+            args.author,
+            args.url,
+            args.force,
+        ),
+        wait=args.lock_wait,
     )
     meta = json.loads((work_dir / "meta.json").read_text(encoding="utf-8"))
     print(f"{work_dir}")

@@ -153,6 +153,7 @@ def test_flatten_segments_assigns_global_indices_and_local_positions() -> None:
 
 def test_review_model_client_requests_json_mode(monkeypatch, tmp_path: Path) -> None:
     import model_api
+    import model_transport
 
     monkeypatch.delenv("MALFOID_REVIEW_TIMEOUT", raising=False)
     captured = {}
@@ -179,7 +180,7 @@ def test_review_model_client_requests_json_mode(monkeypatch, tmp_path: Path) -> 
         return FakeResponse()
 
     monkeypatch.setattr(model_api, "load_config", lambda: ("http://example.invalid/v1", "key"))
-    monkeypatch.setattr(review_book_v2.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(model_transport.urllib.request, "urlopen", fake_urlopen)
     log = tmp_path / "usage.jsonl"
     client = review_book_v2.ReviewModelClient("model", "low", 1000, usage_log=log)
     client("prompt")
@@ -236,10 +237,7 @@ def test_review_book_can_limit_review_to_selected_chapters(tmp_path: Path) -> No
 
 def test_chapter_report_dir_names_the_selection(tmp_path: Path) -> None:
     book = tmp_path / "book"
-    assert (
-        review_book_v2.chapter_report_dir(book, [8])
-        == book / "translation" / "review" / "ch-08"
-    )
+    assert review_book_v2.chapter_report_dir(book, [8]) == book / "translation" / "review" / "ch-08"
     assert (
         review_book_v2.chapter_report_dir(book, [8, 9])
         == book / "translation" / "review" / "ch-08-ch-09"

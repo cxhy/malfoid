@@ -26,6 +26,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+import book_lock
 import preview_migration
 import review_blocks
 import review_book_v2
@@ -407,20 +408,33 @@ def main(argv: list[str] | None = None) -> None:
     )
     parser.add_argument("--cache-dir", type=Path, help="review block cache directory")
     parser.add_argument("--no-cache", action="store_true")
+    book_lock.add_lock_wait_argument(parser)
     args = parser.parse_args(argv)
 
     cache_dir = None
     if not args.no_cache:
         cache_dir = args.cache_dir or args.book_dir / "work_temp" / "review_cache"
-    client = review_book_v2.ReviewModelClient(args.model, args.effort, args.max_tokens)
-    result = run_preview_review(
+    client = review_book_v2.ReviewModelClient(
+        args.model,
+        args.effort,
+        args.max_tokens,
+        usage_log=args.book_dir / "work_temp" / "usage.jsonl",
+        event_log=args.book_dir / "work_temp" / "retry.jsonl",
+    )
+    result = book_lock.run_book(
         args.book_dir,
-        client,
-        budget=args.budget,
-        workers=args.workers,
-        max_bisect_depth=args.max_bisect_depth,
-        max_segment_retries=args.max_segment_retries,
-        cache_dir=cache_dir,
+        "review_preview",
+        lambda: run_preview_review(
+            args.book_dir,
+            client,
+            budget=args.budget,
+            workers=args.workers,
+            max_bisect_depth=args.max_bisect_depth,
+            max_segment_retries=args.max_segment_retries,
+            cache_dir=cache_dir,
+        ),
+        exclusive=False,
+        wait=args.lock_wait,
     )
     summary = {
         "metrics": result["metrics"],

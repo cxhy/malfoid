@@ -22,6 +22,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+import book_lock
 import json_repair
 import model_api
 import segment_state
@@ -39,14 +40,9 @@ DIALOGUE_CONTEXT_BEFORE = 2
 DIALOGUE_CONTEXT_AFTER = 1
 MAX_PROTOCOL_RETRIES = 2
 DEFAULT_MAX_TOKENS = 8192
-DEFAULT_MODEL = os.environ.get(
-    "MALFOID_MODEL", "DeepSeek-V4.1-Flash-1017-TensorFold-Zig"
-)
+DEFAULT_MODEL = os.environ.get("MALFOID_MODEL", "DeepSeek-V4.1-Flash-1017-TensorFold-Zig")
 
-SYSTEM = (
-    "你是一位只读中文小说的读者。你只判断中文是否通顺，不改写、不翻译、"
-    "不解释设定。"
-)
+SYSTEM = "你是一位只读中文小说的读者。你只判断中文是否通顺，不改写、不翻译、不解释设定。"
 
 _JSON_OBJECT_RE = re.compile(r"\{.*\}", re.DOTALL)
 _CHINESE_SENTENCE_RE = re.compile(r"[^。！？…]*[。！？…]+[”’]?")
@@ -60,9 +56,7 @@ def _split_paragraphs(text: str) -> list[str]:
     return [part.strip() for part in re.split(r"\n\s*\n", text) if part.strip()]
 
 
-def _paragraph_from_group(
-    group: list[dict[str, Any]], paragraph: str
-) -> dict[str, Any]:
+def _paragraph_from_group(group: list[dict[str, Any]], paragraph: str) -> dict[str, Any]:
     """Locate a rendered paragraph in one segment target when possible.
 
     A repaired paragraph may merge several source lines that still live in the
@@ -103,10 +97,7 @@ def _paragraph_from_group(
         if locations and len({id(segment) for segment, _ in locations}) == 1:
             segment = locations[0][0]
             start = min(position for _, position in locations)
-            end = max(
-                position + len(unit)
-                for unit, (_, position) in zip(units, locations)
-            )
+            end = max(position + len(unit) for unit, (_, position) in zip(units, locations))
             return {
                 "text": paragraph,
                 "segment_index": int(segment.get("index", -1)),
@@ -124,9 +115,7 @@ def _paragraph_from_group(
     }
 
 
-def _flush_group(
-    group: list[dict[str, Any]], items: list[dict[str, Any]]
-) -> None:
+def _flush_group(group: list[dict[str, Any]], items: list[dict[str, Any]]) -> None:
     if not group:
         return
     text = ""
@@ -260,12 +249,12 @@ def build_windows(
         dialogue = _dialogue(candidate_texts)
         target = dialogue_target_chars if dialogue else target_chars
         hard_max = dialogue_hard_max_chars if dialogue else hard_max_chars
-        max_paragraphs = (
-            dialogue_max_paragraphs if dialogue else normal_max_paragraphs
-        )
+        max_paragraphs = dialogue_max_paragraphs if dialogue else normal_max_paragraphs
         used = sum(len(text) for text in texts)
         new_used = used + len(item["text"])
-        quote_continuation = texts[-1].rstrip().endswith("“") or item["text"].lstrip().startswith("”")
+        quote_continuation = texts[-1].rstrip().endswith("“") or item["text"].lstrip().startswith(
+            "”"
+        )
         keep_short = used < target and new_used <= hard_max
         keep_dialogue = (
             dialogue
@@ -330,9 +319,7 @@ def _parse_json(text: str) -> Any:
             return json.loads(match.group(0))
         except json.JSONDecodeError:
             pass
-    return json_repair.repair_json(
-        stripped, return_objects=True, skip_json_loads=True
-    )
+    return json_repair.repair_json(stripped, return_objects=True, skip_json_loads=True)
 
 
 def parse_detection(text: str) -> dict[str, Any]:
@@ -457,9 +444,7 @@ def _window_for_report(window: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _summary_markdown(
-    results: list[dict[str, Any]], windows: dict[int, dict[str, Any]]
-) -> str:
+def _summary_markdown(results: list[dict[str, Any]], windows: dict[int, dict[str, Any]]) -> str:
     lines = [
         "# Readability calibration",
         "",
@@ -488,9 +473,7 @@ def _parse_chapters(value: str | None) -> list[int | float] | None:
     if not value:
         return None
     chapters = [
-        segment_state.chapter_number(item.strip())
-        for item in value.split(",")
-        if item.strip()
+        segment_state.chapter_number(item.strip()) for item in value.split(",") if item.strip()
     ]
     if not chapters:
         raise argparse.ArgumentTypeError("chapter selection is empty")
@@ -510,13 +493,10 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--list-only", action="store_true")
     parser.add_argument("--target-chars", type=int, default=TARGET_CHARS)
     parser.add_argument("--hard-max-chars", type=int, default=HARD_MAX_CHARS)
-    parser.add_argument(
-        "--dialogue-target-chars", type=int, default=DIALOGUE_TARGET_CHARS
-    )
-    parser.add_argument(
-        "--dialogue-hard-max-chars", type=int, default=DIALOGUE_HARD_MAX_CHARS
-    )
+    parser.add_argument("--dialogue-target-chars", type=int, default=DIALOGUE_TARGET_CHARS)
+    parser.add_argument("--dialogue-hard-max-chars", type=int, default=DIALOGUE_HARD_MAX_CHARS)
     parser.add_argument("--output-dir", type=Path, default=None)
+    book_lock.add_lock_wait_argument(parser)
     args = parser.parse_args(argv)
 
     book_dir = args.book_dir
@@ -568,9 +548,7 @@ def main(argv: list[str] | None = None) -> None:
 
     window_ids = None
     if args.window_ids:
-        window_ids = [
-            int(item.strip()) for item in args.window_ids.split(",") if item.strip()
-        ]
+        window_ids = [int(item.strip()) for item in args.window_ids.split(",") if item.strip()]
     selected = _selected_windows(
         windows,
         window_ids=window_ids,
@@ -587,11 +565,18 @@ def main(argv: list[str] | None = None) -> None:
         args.max_tokens,
         usage_log=output_dir / "usage.jsonl",
         system=SYSTEM,
+        event_log=output_dir / "retry.jsonl",
     )
     results: list[dict[str, Any]] = []
     for number, window in enumerate(selected, 1):
         print(f"[{number}/{len(selected)}] window {window['id']} ({window['chars']} chars)")
-        result = detect_window(client, window)
+        result = book_lock.run_book(
+            args.book_dir,
+            "readability_calibrate",
+            lambda: detect_window(client, window),
+            exclusive=False,
+            wait=args.lock_wait,
+        )
         results.append(result)
         if result.get("error"):
             trace_dir = output_dir / "traces"

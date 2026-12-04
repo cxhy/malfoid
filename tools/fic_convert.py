@@ -31,6 +31,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+import book_lock
 from bs4 import BeautifulSoup
 from bs4.element import Tag
 
@@ -198,10 +199,16 @@ def main() -> None:
     ap.add_argument("html", type=Path, help="FicHub downloaded HTML file")
     ap.add_argument("--root", type=Path, default=Path("works"), help="output root (default: works)")
     ap.add_argument("--force", action="store_true", help="overwrite an existing work directory")
+    book_lock.add_lock_wait_argument(ap)
     args = ap.parse_args()
     if not args.html.is_file():
         sys.exit(f"Not found: {args.html}")
-    work_dir = convert(args.html, args.root, args.force)
+    work_dir = book_lock.run_path(
+        args.root,
+        "convert",
+        lambda: convert(args.html, args.root, args.force),
+        wait=args.lock_wait,
+    )
     meta = json.loads((work_dir / "meta.json").read_text(encoding="utf-8"))
     print(f"{work_dir}")
     print(f"  title:    {meta['title']}")

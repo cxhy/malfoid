@@ -89,8 +89,10 @@ the default `hp-fanfic`.
 | `sync_glossary.py` | merge global + series into book copies; `--merge-back` merges book-local terms into the series master (never the global table) |
 | `segment_state.py` | source parsing with hard blank-line/scene-separator boundaries, line-aware long-segment splitting, source offsets, chapter/segment state, Markdown rendering (single-newline source lines become paragraph breaks in translated output), deterministic chapter headings |
 | `atomic_io.py` | atomic state publication: exclusive same-directory temporary file, flush/fsync, `os.replace`; a failed write keeps the previous file |
+| `book_lock.py` | cross-process advisory locks: exclusive book/series locks for modifying runs, shared locks for read-only runs, owner record and `--lock-wait`; converters lock their output root |
 | `token_budget.py` | shared deterministic token estimator |
-| `model_api.py` | local OpenAI-compatible model endpoint |
+| `model_api.py` | local OpenAI-compatible model endpoint; routes through the shared transport |
+| `model_transport.py` | shared chat-completion transport: transient-error classification, bounded backoff, `Retry-After`, retry events in `work_temp/retry.jsonl`; permanent failures raise immediately |
 | `profile_rules.py` | resolve the active profile and compose stage rules |
 | `preflight_model.py` | probe endpoint concurrency (two-way and four-way, up to 4 workers) and recommend a worker count; review uses it when `--workers` is omitted |
 | `model_client.py` | callable/object client adapter |

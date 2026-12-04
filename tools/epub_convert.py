@@ -37,15 +37,14 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+import book_lock
 from ao3_convert import inline
 from bs4 import BeautifulSoup, XMLParsedAsHTMLWarning
 
 warnings.filterwarnings("ignore", category=XMLParsedAsHTMLWarning)
 
 CHAPTER_NUM_RE = re.compile(r"\bchapter\s+(\d+(?:\.\d+)?)", re.IGNORECASE)
-CHAPTER_PREFIX_RE = re.compile(
-    r"^\s*chapter\s+\d+(?:\.\d+)?\s*(?:[:.\-–—+]\s*)?", re.IGNORECASE
-)
+CHAPTER_PREFIX_RE = re.compile(r"^\s*chapter\s+\d+(?:\.\d+)?\s*(?:[:.\-–—+]\s*)?", re.IGNORECASE)
 INTERLUDE_RE = re.compile(r"\binterlude\b", re.IGNORECASE)
 
 
@@ -190,9 +189,7 @@ def _strip_chapter_prefix(title: str) -> str:
     return CHAPTER_PREFIX_RE.sub("", title).strip()
 
 
-def _assign_number(
-    heading: dict, last_number: float | None
-) -> tuple[float, str, bool]:
+def _assign_number(heading: dict, last_number: float | None) -> tuple[float, str, bool]:
     """Return (number, marker title, is_interlude) for one content file."""
     combined = f"{heading['chapter_num']} {heading['nav_title']} {heading['body_title']}"
     match = CHAPTER_NUM_RE.search(combined)
@@ -373,16 +370,22 @@ def main() -> None:
     parser.add_argument("--series", default="")
     parser.add_argument("--source-url", default="")
     parser.add_argument("--force", action="store_true")
+    book_lock.add_lock_wait_argument(parser)
     args = parser.parse_args()
-    convert(
-        args.epub,
+    book_lock.run_path(
         args.output,
-        work_id=args.work_id,
-        title=args.title,
-        author=args.author,
-        series=args.series,
-        source_url=args.source_url,
-        force=args.force,
+        "convert",
+        lambda: convert(
+            args.epub,
+            args.output,
+            work_id=args.work_id,
+            title=args.title,
+            author=args.author,
+            series=args.series,
+            source_url=args.source_url,
+            force=args.force,
+        ),
+        wait=args.lock_wait,
     )
     print(f"wrote {args.output / 'work.md'}")
 

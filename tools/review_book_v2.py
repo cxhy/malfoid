@@ -15,11 +15,12 @@ import os
 import re
 import threading
 import time
-import urllib.request
 from pathlib import Path
 from typing import Any
 
+import book_lock
 import book_state
+import model_transport
 import preflight_model
 import review_blocks
 import review_evidence
@@ -298,6 +299,7 @@ class ReviewModelClient:
         effort: str,
         max_tokens: int,
         usage_log: Path | None = None,
+        event_log: Path | None = None,
     ) -> None:
         from model_api import load_config
 
@@ -306,6 +308,7 @@ class ReviewModelClient:
         self.effort = effort
         self.max_tokens = max_tokens
         self.usage_log = usage_log
+        self.event_log = event_log
         self._lock = threading.Lock()
 
     def _record(self, usage: dict[str, Any], prompt: str, elapsed: float) -> None:
@@ -338,17 +341,15 @@ class ReviewModelClient:
             "reasoning_effort": self.effort,
             "response_format": {"type": "json_object"},
         }
-        request = urllib.request.Request(
-            f"{self.base_url}/chat/completions",
-            data=json.dumps(body).encode(),
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {self.api_key}",
-            },
-        )
         timeout = int(os.environ.get("MALFOID_REVIEW_TIMEOUT", "900"))
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            data = json.loads(response.read())
+        data = model_transport.post_chat(
+            self.base_url,
+            self.api_key,
+            body,
+            timeout,
+            event_log=self.event_log,
+            label=f"review:{self.model}",
+        )
         usage = data.get("usage") or {}
         usage["finish_reason"] = data["choices"][0].get("finish_reason")
         self._record(usage, prompt, time.time() - started)
@@ -403,6 +404,7 @@ def main(argv: list[str] | None = None) -> None:
         help="write reports here instead of translation/review (smoke tests)",
     )
     parser.add_argument("--no-cache", action="store_true")
+    book_lock.add_lock_wait_argument(parser)
     args = parser.parse_args(argv)
     chapters = None
     if args.chapters is not None:
@@ -434,27 +436,34 @@ def main(argv: list[str] | None = None) -> None:
         args.effort,
         args.max_tokens,
         usage_log=args.book_dir / "work_temp" / "usage.jsonl",
+        event_log=args.book_dir / "work_temp" / "retry.jsonl",
     )
     try:
-        result = review_book(
+        result = book_lock.run_book(
             args.book_dir,
-            client,
-            budget=args.budget,
-            workers=workers,
-            max_bisect_depth=args.max_bisect_depth,
-            max_segment_retries=args.max_segment_retries,
-            max_calls=args.max_calls,
-            limit_blocks=args.limit_blocks,
-            max_segments=args.max_review_segments,
-            cache_dir=cache_dir,
-            trace_dir=trace_dir,
-            report_dir=report_dir,
-            chapters=chapters,
-            cache_identity=(
-                f"{args.model}|{args.effort}|{args.max_tokens}|"
-                f"{args.max_bisect_depth}|{args.max_segment_retries}|"
-                f"{args.max_calls}"
+            "review",
+            lambda: review_book(
+                args.book_dir,
+                client,
+                budget=args.budget,
+                workers=workers,
+                max_bisect_depth=args.max_bisect_depth,
+                max_segment_retries=args.max_segment_retries,
+                max_calls=args.max_calls,
+                limit_blocks=args.limit_blocks,
+                max_segments=args.max_review_segments,
+                cache_dir=cache_dir,
+                trace_dir=trace_dir,
+                report_dir=report_dir,
+                chapters=chapters,
+                cache_identity=(
+                    f"{args.model}|{args.effort}|{args.max_tokens}|"
+                    f"{args.max_bisect_depth}|{args.max_segment_retries}|"
+                    f"{args.max_calls}"
+                ),
             ),
+            exclusive=False,
+            wait=args.lock_wait,
         )
     except ValueError as exc:
         parser.error(str(exc))

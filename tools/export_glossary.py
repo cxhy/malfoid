@@ -16,6 +16,7 @@ import argparse
 import json
 from pathlib import Path
 
+import book_lock
 import book_state
 
 CATEGORY_LABEL = {
@@ -76,9 +77,13 @@ def export(work: Path) -> Path:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("works", type=Path, nargs="+")
+    book_lock.add_lock_wait_argument(ap)
     args = ap.parse_args()
     for work in args.works:
-        print(f"{work.name}: {export(work)}")
+        path = book_lock.run_book(
+            work, "export_glossary", lambda: export(work), exclusive=False, wait=args.lock_wait
+        )
+        print(f"{work.name}: {path}")
 
 
 if __name__ == "__main__":
