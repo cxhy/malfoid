@@ -401,3 +401,75 @@ def test_book_delivery_main_rejects_an_empty_chapter_selection(tmp_path: Path) -
     book = _write_book(tmp_path)
     with pytest.raises(SystemExit):
         book_delivery.main([str(book), "--chapters", ""])
+
+
+def _write_partial_book(tmp_path: Path) -> Path:
+    book = tmp_path / "book"
+    meta = {"title": "Book One", "author": "Test Author"}
+    (book / "meta.json").parent.mkdir(parents=True, exist_ok=True)
+    (book / "meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+    chapters = [
+        {
+            "chapter": 1,
+            "title": "Chapter One",
+            "heading_level": 1,
+            "segments": [
+                _segment(0, "Chapter One", "第一章", kind="heading"),
+                _segment(1, "Source one.", "字" * 30),
+            ],
+        },
+        {
+            "chapter": 2,
+            "title": "Chapter Two",
+            "heading_level": 1,
+            "segments": [
+                _segment(0, "Chapter Two", "第二章", kind="heading"),
+                _segment(1, "Source two.", "字" * 30),
+            ],
+        },
+        {
+            "chapter": 3,
+            "title": "Chapter Three",
+            "heading_level": 1,
+            "segments": [
+                _segment(0, "Chapter Three", "第三章", kind="heading"),
+                _segment(1, "Source three.", None),
+            ],
+        },
+    ]
+    for chapter in chapters:
+        segment_state.save_chapter(
+            segment_state.chapter_path(book, int(chapter["chapter"])), chapter
+        )
+    return book
+
+
+def test_write_part_delivery_only_renders_fully_translated_chapters(tmp_path: Path) -> None:
+    book = _write_partial_book(tmp_path)
+
+    result = book_delivery.write_part_delivery(book, split_chars=40)
+
+    assert not (book / "translation" / "Book One.md").exists()
+    assert not (book / "translation" / "Book One.html").exists()
+    assert len(result.parts) == 2
+    first = result.parts[0].markdown.read_text(encoding="utf-8")
+    second = result.parts[1].markdown.read_text(encoding="utf-8")
+    assert "# 第一章" in first
+    assert "# 第二章" in second
+    assert "Source three." not in first + second
+    for item in result.parts:
+        assert item.markdown.is_file()
+        assert item.html.is_file()
+        assert item.html.read_text(encoding="utf-8").count("<html") == 1
+
+
+def test_write_part_delivery_writes_one_part_under_limit(tmp_path: Path) -> None:
+    book = _write_partial_book(tmp_path)
+
+    result = book_delivery.write_part_delivery(book, split_chars=80000)
+
+    assert len(result.parts) == 1
+    text = result.parts[0].markdown.read_text(encoding="utf-8")
+    assert "# 第一章" in text
+    assert "# 第二章" in text
+    assert "Source three." not in text

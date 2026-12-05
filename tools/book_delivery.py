@@ -62,6 +62,25 @@ class ChapterDeliveryResult:
     verification: dict[str, Any] | None = None
 
 
+@dataclass(frozen=True)
+class PartDelivery:
+    """Markdown and HTML paths for one incremental Part."""
+
+    part: int
+    markdown: Path
+    html: Path
+
+
+@dataclass(frozen=True)
+class PartDeliveryResult:
+    """Paths written by one incremental Part delivery run."""
+
+    title: str
+    parts: list[PartDelivery]
+    glossary_merge: dict[str, Any] | None = None
+    verification: dict[str, Any] | None = None
+
+
 def _read_meta(book_dir: Path) -> dict[str, Any]:
     path = Path(book_dir) / "meta.json"
     if not path.is_file():
@@ -424,6 +443,8 @@ def write_delivery(
     name = safe_title(resolved_title)
     for stale in output_dir.glob(f"{name} - Part *.md"):
         stale.unlink()
+    for stale in output_dir.glob(f"{name} - Part *.html"):
+        stale.unlink()
     if split_chars is not None:
         if resolved_mode == "per-chapter":
             texts = split_markdown_per_chapter(markdown, split_chars)
@@ -437,6 +458,116 @@ def write_delivery(
         markdown=markdown_path,
         html=html_path,
         markdown_parts=parts,
+        glossary_merge=glossary_merge,
+        verification=verification,
+    )
+
+
+def fully_translated_chapters(book_dir: Path) -> list[int | float]:
+    """Return chapters whose prose segments all carry a target.
+
+    Incremental Part delivery renders only these chapters, so untranslated
+    chapters never leak source text into a reader-facing Part.
+    """
+    numbers: list[int | float] = []
+    chapters_dir = Path(book_dir) / "source" / segment_state.CHAPTERS_DIR
+    for path in sorted(chapters_dir.glob("ch-*.json"), key=lambda item: item.name):
+        try:
+            chapter = segment_state.load_chapter(path)
+        except (OSError, json.JSONDecodeError):
+            continue
+        prose = [
+            segment
+            for segment in chapter.get("segments") or []
+            if segment.get("kind") == "text"
+            and str(segment.get("source") or "").strip()
+        ]
+        if prose and all(str(segment.get("target") or "").strip() for segment in prose):
+            numbers.append(segment_state.chapter_number(chapter.get("chapter") or 0))
+    return sorted(numbers)
+
+
+def write_part_delivery(
+    book_dir: Path,
+    *,
+    title: str | None = None,
+    author: str | None = None,
+    split_chars: int | None = 80000,
+    split_mode: str | None = None,
+    verify: bool = True,
+    merge_glossary: bool = True,
+    strict_glossary: bool = True,
+    strict_coverage: bool | None = None,
+    min_coverage_count: int = 3,
+    strict_translation_coverage: bool = False,
+) -> PartDeliveryResult:
+    """Render every fully translated chapter into incremental Part files.
+
+    This mode is for a book that is still being translated. It writes
+    ``<title> - Part N.md`` plus matching HTML for the chapters that are fully
+    translated, and never writes the full-book Markdown or HTML, so a partial
+    book cannot look finished. Part packing follows the same chapter-boundary
+    rules as full delivery.
+    """
+    book = Path(book_dir)
+    numbers = fully_translated_chapters(book)
+    if not numbers:
+        raise ValueError("book has no fully translated chapters")
+    glossary_merge = None
+    if merge_glossary:
+        glossary_merge = _merge_glossary(book)
+        conflicts = (glossary_merge or {}).get("merge", {}).get("conflicts") or []
+        if conflicts and strict_glossary:
+            raise GlossaryConflictError(glossary_merge)
+    verification = None
+    if verify:
+        if strict_coverage is None:
+            strict_coverage = book_state.is_series_root(book.parent.parent)
+        report = verify_book.verify_book(
+            book,
+            chapters=numbers,
+            strict_coverage=strict_coverage,
+            min_coverage_count=min_coverage_count,
+            strict_translation_coverage=strict_translation_coverage,
+        )
+        verification = report
+        if not report["ok"]:
+            raise verify_book.DeliveryVerificationError(report)
+    meta = _read_meta(book)
+    resolved_title = title or str(meta.get("title") or book.name)
+    resolved_author = author if author is not None else str(meta.get("author") or "")
+    _ensure_meta(book, resolved_title, resolved_author)
+
+    if split_chars is None or split_chars <= 0:
+        raise ValueError("Part delivery requires a positive part limit")
+    resolved_mode = split_mode or _meta_split_mode(book)
+    if resolved_mode not in SPLIT_MODES:
+        raise ValueError(f"unknown split mode: {resolved_mode}")
+    markdown = segment_state.render_book(book, translated=True, chapters=numbers)
+    if resolved_mode == "per-chapter":
+        texts = split_markdown_per_chapter(markdown, split_chars)
+    else:
+        texts = split_markdown(markdown, split_chars)
+    if not texts:
+        texts = [markdown.rstrip() + "\n"]
+
+    output_dir = book / "translation"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    name = safe_title(resolved_title)
+    for stale in output_dir.glob(f"{name} - Part *.md"):
+        stale.unlink()
+    for stale in output_dir.glob(f"{name} - Part *.html"):
+        stale.unlink()
+    deliveries: list[PartDelivery] = []
+    for index, text in enumerate(texts, start=1):
+        markdown_path = output_dir / f"{name} - Part {index}.md"
+        html_path = output_dir / f"{name} - Part {index}.html"
+        markdown_path.write_text(text, encoding="utf-8")
+        build_html.build_from(book, markdown_path, html_path, f"{resolved_title} - Part {index}")
+        deliveries.append(PartDelivery(index, markdown_path, html_path))
+    return PartDeliveryResult(
+        title=resolved_title,
+        parts=deliveries,
         glossary_merge=glossary_merge,
         verification=verification,
     )
@@ -460,6 +591,15 @@ def main(argv: list[str] | None = None) -> None:
         help="Part packing policy; default reads meta.json split_mode or balanced",
     )
     parser.add_argument("--no-split-md", action="store_true")
+    parser.add_argument(
+        "--parts",
+        action="store_true",
+        help=(
+            "write incremental Part files for all fully translated chapters; "
+            "never writes the full-book Markdown or HTML (cannot be combined "
+            "with --chapters)"
+        ),
+    )
     parser.add_argument("--skip-verify", action="store_true")
     parser.add_argument(
         "--skip-glossary-merge",
@@ -498,6 +638,45 @@ def main(argv: list[str] | None = None) -> None:
         ]
         if not chapters:
             parser.error("--chapters requires at least one chapter number")
+    if args.parts and chapters:
+        parser.error("--parts cannot be combined with --chapters")
+    if args.parts:
+        try:
+            part_result = _run_locked(
+                args.book_dir,
+                "delivery",
+                lambda: write_part_delivery(
+                    args.book_dir,
+                    title=args.title,
+                    author=args.author,
+                    split_chars=args.split_md_chars,
+                    split_mode=args.split_mode,
+                    verify=not args.skip_verify,
+                    merge_glossary=not args.skip_glossary_merge,
+                    strict_glossary=not args.allow_glossary_conflicts,
+                    strict_coverage=False if args.allow_coverage_gaps else None,
+                    min_coverage_count=args.coverage_min_count,
+                    strict_translation_coverage=args.strict_translation_coverage,
+                ),
+                args.lock_wait,
+            )
+        except GlossaryConflictError as exc:
+            print(json.dumps(exc.merge, ensure_ascii=False, indent=2))
+            raise SystemExit(1)
+        except verify_book.DeliveryVerificationError as exc:
+            print(json.dumps(exc.report, ensure_ascii=False, indent=2))
+            raise SystemExit(1)
+        except ValueError as exc:
+            parser.error(str(exc))
+        if part_result.glossary_merge is not None:
+            print(
+                "glossary merge: " + json.dumps(part_result.glossary_merge, ensure_ascii=False)
+            )
+        for item in part_result.parts:
+            print(f"part: {item.markdown}")
+            print(f"part html: {item.html}")
+        return
+
     if chapters:
         try:
             chapter_result = _run_locked(

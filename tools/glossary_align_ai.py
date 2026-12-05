@@ -290,7 +290,63 @@ def _validate(
             term_id = str(decision.get("term_id") or "").strip()
             resolved = _resolve_alias_term_id(term_id, decision, [*terms, *new_terms])
             if resolved is None:
-                raise GlossaryAlignmentError(f"alias decision names unknown term id: {term_id!r}")
+                # Models sometimes point an alias at a full name that is not in
+                # the glossary yet (for example "Kreacher" -> "Kreacher").  The
+                # decision still carries source and target, so treat it as a new
+                # term instead of rejecting the whole alignment.
+                source = str(decision.get("source") or candidate).strip()
+                target = str(decision.get("target") or "").strip()
+                if not source:
+                    raise GlossaryAlignmentError(
+                        f"alias decision names unknown term id: {term_id!r}"
+                    )
+                if not target or not re.search(r"[\u4e00-\u9fff]", target):
+                    raise GlossaryAlignmentError(
+                        f"alias decision names unknown term id: {term_id!r}"
+                    )
+                if re.search(r"[A-Za-z]", target):
+                    raise GlossaryAlignmentError(
+                        f"new term target must not contain English: {source!r}"
+                    )
+                existing_ids = {str(term.get("id") or "") for term in [*terms, *new_terms]}
+                if source in existing_ids:
+                    resolved = source
+                    existing_new = next(
+                        (term for term in new_terms if str(term.get("id") or "") == source), None
+                    )
+                    if existing_new is not None and candidate != source:
+                        merged = set(existing_new.get("aliases") or []) | {candidate}
+                        existing_new["aliases"] = sorted(value for value in merged if value)
+                else:
+                    canonical = [
+                        str(value).strip()
+                        for value in decision.get("canonical_forms") or []
+                        if str(value).strip()
+                    ]
+                    if target not in canonical:
+                        canonical.insert(0, target)
+                    aliases_out = [
+                        str(value).strip()
+                        for value in decision.get("aliases") or []
+                        if str(value).strip()
+                    ]
+                    if candidate != source:
+                        aliases_out.append(candidate)
+                    term = {
+                        "id": source,
+                        "source": source,
+                        "target": target,
+                        "aliases": aliases_out,
+                        "canonical_forms": canonical,
+                        "category": str(decision.get("category") or "term"),
+                        "confidence": "high",
+                        "evidence_refs": [],
+                        "frequency": 0,
+                        "notes": str(decision.get("reason") or ""),
+                    }
+                    new_terms.append(term)
+                    by_id[source] = term
+                    resolved = source
             aliases.append({"term_id": resolved, "candidate": candidate})
             covered.add(candidate.casefold())
         elif action == "new":
@@ -304,8 +360,6 @@ def _validate(
                 raise GlossaryAlignmentError(
                     f"new term target must not contain English: {candidate!r}"
                 )
-            if source in by_id:
-                raise GlossaryAlignmentError(f"new term id already exists; use alias: {source!r}")
             canonical = [
                 str(value).strip()
                 for value in decision.get("canonical_forms") or []
@@ -316,6 +370,22 @@ def _validate(
             aliases_out = [
                 str(value).strip() for value in decision.get("aliases") or [] if str(value).strip()
             ]
+            if source != candidate:
+                aliases_out.append(candidate)
+            existing_new = next(
+                (term for term in new_terms if str(term.get("id") or "") == source), None
+            )
+            if existing_new is not None:
+                merged = set(existing_new.get("aliases") or []) | set(aliases_out)
+                existing_new["aliases"] = sorted(value for value in merged if value)
+                canonical_merged = set(existing_new.get("canonical_forms") or []) | set(canonical)
+                existing_new["canonical_forms"] = sorted(
+                    value for value in canonical_merged if value
+                )
+                covered.add(candidate.casefold())
+                continue
+            if source in by_id:
+                raise GlossaryAlignmentError(f"new term id already exists; use alias: {source!r}")
             term = {
                 "id": source,
                 "source": source,

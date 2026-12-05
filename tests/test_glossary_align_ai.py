@@ -394,3 +394,57 @@ def test_alias_resolution_rejects_ambiguous_canonical_matches() -> None:
     ]
     decision = {"canonical_forms": ["Ollivander"]}
     assert glossary_align_ai._resolve_alias_term_id("unknown-id", decision, terms) is None
+
+
+def test_ai_alignment_treats_unknown_alias_target_as_new_term(tmp_path: Path) -> None:
+    book = _book(tmp_path, source="Kreacher waited.", target="克利切等待着。")
+    client = DecisionClient(
+        [
+            {
+                "candidate": "Kreacher",
+                "action": "alias",
+                "term_id": "Kreacher",
+                "source": "Kreacher",
+                "target": "克利切",
+                "category": "creature",
+            }
+        ]
+    )
+    result = glossary_align_ai.align_book(book, client, min_count=1)
+    assert result["coverage_missing"] == 0
+    terms = book_state.load_glossary_terms(book)
+    kreacher = next(term for term in terms if term["id"] == "Kreacher")
+    assert kreacher["target"] == "克利切"
+
+
+def test_ai_alignment_merges_duplicate_new_term_decisions(tmp_path: Path) -> None:
+    book = _book(
+        tmp_path,
+        source="Lilly Gnash and Lilly waited.",
+        target="莉莉·纳什和莉莉等待着。",
+    )
+    client = DecisionClient(
+        [
+            {
+                "candidate": "Lilly",
+                "action": "new",
+                "source": "Lilly Gnash",
+                "target": "莉莉·纳什",
+                "aliases": ["Lilly"],
+                "category": "person",
+            },
+            {
+                "candidate": "Lilly Gnash",
+                "action": "new",
+                "source": "Lilly Gnash",
+                "target": "莉莉·格纳什",
+                "category": "person",
+            },
+        ]
+    )
+    result = glossary_align_ai.align_book(book, client, min_count=1)
+    assert result["coverage_missing"] == 0
+    terms = book_state.load_glossary_terms(book)
+    matches = [term for term in terms if term["id"] == "Lilly Gnash"]
+    assert len(matches) == 1
+    assert matches[0]["target"] == "莉莉·纳什"
