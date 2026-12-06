@@ -385,7 +385,7 @@ def write_delivery(
     *,
     title: str | None = None,
     author: str | None = None,
-    split_chars: int | None = 80000,
+    split_chars: int | None = 100000,
     split_mode: str | None = None,
     verify: bool = True,
     merge_glossary: bool = True,
@@ -492,7 +492,7 @@ def write_part_delivery(
     *,
     title: str | None = None,
     author: str | None = None,
-    split_chars: int | None = 80000,
+    split_chars: int | None = 100000,
     split_mode: str | None = None,
     verify: bool = True,
     merge_glossary: bool = True,
@@ -583,7 +583,7 @@ def main(argv: list[str] | None = None) -> None:
         default=None,
         help="comma-separated chapter numbers to deliver as separate files (default: whole book)",
     )
-    parser.add_argument("--split-md-chars", type=int, default=80000)
+    parser.add_argument("--split-md-chars", type=int, default=100000)
     parser.add_argument(
         "--split-mode",
         choices=SPLIT_MODES,

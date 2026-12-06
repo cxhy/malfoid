@@ -379,7 +379,7 @@ template. It does not use bare Pandoc.
 Delivery modes:
 
 - **Full book** — writes `<title>.md` + `<title>.html`. If Markdown exceeds
-  `--split-md-chars` (default 80,000), it also writes chapter-boundary parts
+  `--split-md-chars` (default 100,000), it also writes chapter-boundary parts
   `<title> - Part N.md`. `balanced` packs chapters into the fewest parts;
   `per-chapter` writes one part per chapter. Parts never split inside a chapter.
 - **Selected chapters** — `--chapters` writes `<title> - Ch NN.md` + `.html` and does
