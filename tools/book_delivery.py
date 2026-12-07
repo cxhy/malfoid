@@ -479,8 +479,7 @@ def fully_translated_chapters(book_dir: Path) -> list[int | float]:
         prose = [
             segment
             for segment in chapter.get("segments") or []
-            if segment.get("kind") == "text"
-            and str(segment.get("source") or "").strip()
+            if segment.get("kind") == "text" and str(segment.get("source") or "").strip()
         ]
         if prose and all(str(segment.get("target") or "").strip() for segment in prose):
             numbers.append(segment_state.chapter_number(chapter.get("chapter") or 0))
@@ -669,9 +668,7 @@ def main(argv: list[str] | None = None) -> None:
         except ValueError as exc:
             parser.error(str(exc))
         if part_result.glossary_merge is not None:
-            print(
-                "glossary merge: " + json.dumps(part_result.glossary_merge, ensure_ascii=False)
-            )
+            print("glossary merge: " + json.dumps(part_result.glossary_merge, ensure_ascii=False))
         for item in part_result.parts:
             print(f"part: {item.markdown}")
             print(f"part html: {item.html}")

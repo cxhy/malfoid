@@ -97,6 +97,28 @@ serialized markers can start numbering from 1 and renumber existing chapters; ve
 the resulting chapter numbers and restore from `archive/` if necessary. Chapter markers
 in the source are the reliable mapping.
 
+**Appending a newly published chapter.** Use `--append` with `--source` when the author
+adds a chapter to an already ingested book and everything before it stays unchanged:
+
+```bash
+.venv/bin/python tools/ingest_book_v2.py \
+  --series-root works/<series-id>-<slug> \
+  --series-id <series-id> \
+  --title "<series-title>" \
+  --author "<author>" \
+  --book <N> --title-book "Book <N>" \
+  --source <new-chapter-file> --append
+```
+
+Append mode only writes the new chapters: existing chapter files are not archived or
+rewritten. A source without a chapter marker gets a synthesized `Chapter N` heading and
+continues from the current highest chapter number; a source with markers keeps its own
+numbering. A chapter number that already exists is rejected, so the run is safe to
+repeat after a failed attempt. `source_complete` stays unchanged unless `--complete` or
+`--incomplete` is passed. Then run the per-chapter pipeline (`translate_book_v2.py`,
+`review_book_v2.py`, `fix_review_issues.py`, `book_delivery.py` with `--chapters N`)
+for that chapter only.
+
 ## 3. Glossary
 
 There are three layers:
@@ -159,8 +181,17 @@ Prompt content for a translation batch:
 The batch protocol is an equal-length JSON array. Validation checks count, completeness,
 and non-empty targets. A protocol failure retries up to two additional times; if the
 batch still fails, each segment gets a single fallback call. Results are saved after
-every batch. A segment either ends with a target or records a failure; nothing is
-silently dropped.
+every batch; during fallback they are saved one segment at a time, so an interrupted
+fallback keeps what it already produced. A segment either ends with a target or records
+a failure; nothing is silently dropped. Batches are also capped at 40 segments so a run
+of short dialogue lines cannot become one oversized request. `--max-seconds` is checked
+before each retry and fallback call, not only after a batch saves.
+
+If a chapter stalls on repeated protocol failures and per-segment fallback, lower the
+batch budget and cap the completion size (`--budget 600 --max-tokens 8192` worked for a
+387-segment chapter that stalled at the 2,000-token default). The default budget can
+pack dozens of short dialogue segments into one request; one oversized batch makes the
+whole batch retry, then fall back one segment at a time.
 
 Polish runs in the same command by default. It loads the `translation-polish-zh` skill
 in `轻改` mode and appends the profile's `polish.md` last as a highest-priority

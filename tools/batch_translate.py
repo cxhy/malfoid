@@ -19,6 +19,7 @@ from model_client import call_client
 from token_budget import estimate_tokens
 
 DEFAULT_BATCH_BUDGET = 2000
+DEFAULT_BATCH_SEGMENTS = 40
 MAX_PROTOCOL_RETRIES = 2
 _INDEX_MARKER = re.compile(r"^\s*\[\d+\]\s*")
 
@@ -31,14 +32,18 @@ def plan_batch(
     segments: list[dict[str, Any]],
     budget: int,
     measure=None,
+    max_segments: int | None = None,
 ) -> list[list[dict[str, Any]]]:
-    """Pack segments into batches that never exceed the budget.
+    """Pack segments into batches that never exceed the budget or segment cap.
 
     A single segment larger than the budget is rejected here; splitting oversized
-    segments belongs to the long-segment ticket.
+    segments belongs to the long-segment ticket. ``max_segments`` also starts a new
+    batch, so a run of short dialogue segments cannot become one oversized request.
     """
     if budget <= 0:
         raise ValueError("batch budget must be positive")
+    if max_segments is not None and max_segments <= 0:
+        raise ValueError("max_segments must be positive")
     measure = measure or estimate_tokens
     batches: list[list[dict[str, Any]]] = []
     current: list[dict[str, Any]] = []
@@ -50,7 +55,9 @@ def plan_batch(
                 f"segment {segment.get('index')} needs {size} units and exceeds "
                 f"the batch budget of {budget}"
             )
-        if current and used + size > budget:
+        if current and (
+            used + size > budget or (max_segments is not None and len(current) >= max_segments)
+        ):
             batches.append(current)
             current = []
             used = 0
@@ -263,9 +270,13 @@ def _fallback(
     glossary_terms: list[Any] | None = None,
     context: str | None = None,
     rules: str | None = None,
+    check_deadline: Callable[[], None] | None = None,
+    on_result: Callable[[dict[str, Any]], None] | None = None,
 ) -> list[dict[str, Any]]:
     results = []
     for segment in segments:
+        if check_deadline is not None:
+            check_deadline()
         try:
             targets = extract_targets(
                 call_client(
@@ -277,25 +288,24 @@ def _fallback(
                 1,
             )
         except Exception as exc:
-            results.append(
-                _result(
-                    segment,
-                    target=None,
-                    error=_error_text(exc),
-                    attempts=1,
-                    stage="fallback",
-                )
+            result = _result(
+                segment,
+                target=None,
+                error=_error_text(exc),
+                attempts=1,
+                stage="fallback",
             )
         else:
-            results.append(
-                _result(
-                    segment,
-                    target=targets[0],
-                    error=None,
-                    attempts=1,
-                    stage="fallback",
-                )
+            result = _result(
+                segment,
+                target=targets[0],
+                error=None,
+                attempts=1,
+                stage="fallback",
             )
+        results.append(result)
+        if on_result is not None:
+            on_result(result)
     return results
 
 
@@ -310,6 +320,9 @@ def translate_batch(
     context: str | None = None,
     rules: str | None = None,
     on_batch: Callable[[list[dict[str, Any]]], None] | None = None,
+    check_deadline: Callable[[], None] | None = None,
+    on_event: Callable[[str], None] | None = None,
+    max_segments: int | None = DEFAULT_BATCH_SEGMENTS,
 ) -> list[dict[str, Any]]:
     """Translate segments with an equal-length completeness contract.
 
@@ -319,24 +332,44 @@ def translate_batch(
     prompt; only glossary entries relevant to that batch are listed. The returned
     list follows input order and contains one result per segment. ``on_batch`` is
     called with each batch's results as soon as they are ready, so callers can
-    persist progress before the whole chapter finishes.
+    persist progress before the whole chapter finishes. During fallback ``on_batch``
+    receives one result at a time, so an interrupted fallback keeps its progress.
+    ``check_deadline`` runs before each retry and fallback call; ``on_event``
+    reports protocol failures and fallback transitions.
     """
     segments = list(segments)
     if not segments:
         return []
+
+    def event(message: str) -> None:
+        if on_event is not None:
+            on_event(message)
+
+    def fallback(parts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return _fallback(
+            client,
+            parts,
+            glossary_terms,
+            context,
+            rules,
+            check_deadline=check_deadline,
+            on_result=(lambda result: on_batch([result])) if on_batch is not None else None,
+        )
+
     try:
-        batches = plan_batch(segments, budget, measure)
+        batches = plan_batch(segments, budget, measure, max_segments=max_segments)
     except ValueError:
-        results = _fallback(client, segments, glossary_terms, context, rules)
-        if on_batch is not None:
-            on_batch(results)
-        return results
+        event("batch plan failed; falling back to single-segment calls")
+        return fallback(segments)
 
     results: list[dict[str, Any]] = []
-    for batch in batches:
+    for batch_number, batch in enumerate(batches, 1):
         batch_results: list[dict[str, Any]] = []
         attempts = 0
+        fallback_used = False
         for _ in range(max_retries + 1):
+            if check_deadline is not None:
+                check_deadline()
             attempts += 1
             try:
                 targets = extract_targets(
@@ -349,6 +382,10 @@ def translate_batch(
                     len(batch),
                 )
             except ProtocolError:
+                event(
+                    f"batch {batch_number}/{len(batches)} protocol failure "
+                    f"(attempt {attempts}/{max_retries + 1}, {len(batch)} segments)"
+                )
                 continue
             for segment, target in zip(batch, targets):
                 batch_results.append(
@@ -356,9 +393,14 @@ def translate_batch(
                 )
             break
         else:
-            batch_results.extend(_fallback(client, batch, glossary_terms, context, rules))
+            event(
+                f"batch {batch_number}/{len(batches)} falling back to "
+                f"{len(batch)} single-segment calls"
+            )
+            batch_results.extend(fallback(batch))
+            fallback_used = True
         results.extend(batch_results)
-        if on_batch is not None:
+        if on_batch is not None and not fallback_used:
             on_batch(batch_results)
 
     return results

@@ -310,14 +310,19 @@ TARGET: “严格来说，是只白鼬。”穆迪说，一边把德拉科妮娅
 ```python
 import json, sys
 from pathlib import Path
+
 sys.path.insert(0, "tools")
 import segment_state
+
 segments = [...]  # 上面的列表
 for segment in segments:
     segment["source_hash"] = segment_state.source_hash(segment["source"])
 Path("source/chapters/ch-01.json").write_text(
-    json.dumps({"chapter": 1, "title": "Ch 1", "heading_level": 1, "segments": segments},
-               ensure_ascii=False, indent=2)
+    json.dumps(
+        {"chapter": 1, "title": "Ch 1", "heading_level": 1, "segments": segments},
+        ensure_ascii=False,
+        indent=2,
+    )
 )
 ```
 

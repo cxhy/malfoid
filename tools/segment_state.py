@@ -1352,19 +1352,127 @@ def ingest_sources(
         old_work = source_dir / "work.md"
         if old_work.is_file():
             shutil.copy2(old_work, archive_root / "work.md")
-    work_md = "\n\n".join(render_markdown(chapter) for chapter in chapters) + "\n"
-    (source_dir / "work.md").write_text(work_md, encoding="utf-8")
+    _write_book_state(book_dir, paths, complete=complete, replace_source_files=True)
+    return paths_out
+
+
+def _write_book_state(
+    book_dir: Path,
+    source_paths: list[Path],
+    *,
+    complete: bool | None = None,
+    replace_source_files: bool = False,
+) -> None:
+    """Rewrite work.md and meta.json from the chapter files on disk.
+
+    Ingest replaces ``source_files`` with the files it just read; append adds its
+    files to the existing list. ``source_complete`` changes only when ``complete``
+    is explicitly provided.
+    """
+    chapters_dir = book_dir / "source" / CHAPTERS_DIR
+    all_paths = sorted(chapters_dir.glob("ch-*.json"), key=_chapter_sort_key)
+    work_md = "\n\n".join(render_markdown(load_chapter(path)) for path in all_paths) + "\n"
+    (book_dir / "source" / "work.md").write_text(work_md, encoding="utf-8")
 
     meta_path = book_dir / "meta.json"
-    if meta_path.is_file():
-        meta = json.loads(meta_path.read_text(encoding="utf-8"))
-        meta["chapters"] = [_chapter_record(chapter) for chapter in chapters]
-        meta["chapter_count"] = len(chapters)
-        meta["word_count"] = sum(record["words"] for record in meta["chapters"])
-        meta["source_files"] = [str(path) for path in paths]
-        meta.setdefault("source_file", str(paths[0]))
+    if not meta_path.is_file():
+        return
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    records = [_chapter_record(load_chapter(path)) for path in all_paths]
+    meta["chapters"] = records
+    meta["chapter_count"] = len(records)
+    meta["word_count"] = sum(record["words"] for record in records)
+    if replace_source_files:
+        meta["source_files"] = [str(path) for path in source_paths]
+        if source_paths:
+            meta.setdefault("source_file", str(source_paths[0]))
+    else:
+        source_files = list(meta.get("source_files") or [])
+        for path in source_paths:
+            name = str(path)
+            if name not in source_files:
+                source_files.append(name)
+        meta["source_files"] = source_files
+        if source_paths:
+            meta.setdefault("source_file", str(source_paths[0]))
+    if complete is not None:
         meta["source_complete"] = bool(complete)
-        atomic_io.write_json(meta_path, meta)
+    atomic_io.write_json(meta_path, meta)
+
+
+def _has_chapter_boundary(text: str) -> bool:
+    """Return True when the source starts with a chapter marker or heading.
+
+    A heading in the middle of a prose chapter is a scene heading, not a chapter
+    boundary, so only the leading lines count.
+    """
+    lines = [line for line in text.splitlines() if line.strip()]
+    if not lines:
+        return False
+    candidates = [lines[0]]
+    if _BOOK_LABEL_RE.match(lines[0]) and len(lines) > 1:
+        candidates.append(lines[1])
+    for line in candidates:
+        if _parse_chapter_marker(line) is not None or _parse_heading(line) is not None:
+            return True
+    return False
+
+
+def append_sources(
+    book_dir: Path,
+    source_paths: list[Path],
+    max_segment_tokens: int | None = DEFAULT_SEGMENT_TOKEN_BUDGET,
+    complete: bool | None = None,
+) -> list[Path]:
+    """Append newly published chapters without touching existing chapter state.
+
+    Existing chapters are never archived or rewritten. Sources without a chapter
+    marker get a synthesized ``Chapter N`` heading and continue from the last
+    existing chapter. Sources with markers keep their own numbering; a number
+    that collides with an existing chapter is rejected. ``complete`` only changes
+    ``source_complete`` when explicitly provided.
+    """
+    paths = [Path(path) for path in source_paths]
+    if not paths:
+        raise ValueError("at least one source file is required")
+
+    chapters_dir = book_dir / "source" / CHAPTERS_DIR
+    existing_paths = sorted(chapters_dir.glob("ch-*.json"), key=_chapter_sort_key)
+    existing_numbers = [chapter_number(path.stem.split("-")[-1]) for path in existing_paths]
+    next_start = (max(existing_numbers) + 1) if existing_numbers else 1
+
+    new_chapters: list[dict] = []
+    for source_path in paths:
+        text = source_path.read_text(encoding="utf-8")
+        fallback = f"Chapter {next_start:g}"
+        if not _has_chapter_boundary(text):
+            text = f"# {fallback}\n\n{text}"
+        parsed = _parse_serialized_source(
+            text,
+            fallback,
+            max_segment_tokens,
+            0,
+            next_start,
+        )
+        new_chapters.extend(parsed)
+        if parsed:
+            next_start = int(max(chapter_number(chapter["chapter"]) for chapter in parsed)) + 1
+
+    numbers = [chapter_number(chapter["chapter"]) for chapter in new_chapters]
+    if len(set(numbers)) != len(numbers):
+        raise ValueError("duplicate chapter numbers across appended source files")
+    collisions = sorted(set(numbers) & set(existing_numbers))
+    if collisions:
+        raise ValueError(f"appended chapters collide with existing chapters: {collisions}")
+
+    chapters_dir.mkdir(parents=True, exist_ok=True)
+    paths_out: list[Path] = []
+    for chapter in sorted(new_chapters, key=lambda item: chapter_number(item["chapter"])):
+        path = chapter_path(book_dir, chapter_number(chapter["chapter"]))
+        save_chapter(path, chapter)
+        paths_out.append(path)
+
+    _write_book_state(book_dir, paths, complete=complete, replace_source_files=False)
     return paths_out
 
 

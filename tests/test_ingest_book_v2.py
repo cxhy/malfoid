@@ -205,3 +205,188 @@ def test_reingest_reuses_targets_for_unchanged_segments(tmp_path: Path) -> None:
     assert chapter3["segments"][1]["source"] == "Three is new."
     archives = list((book / "archive").glob("*/chapters/ch-01.json"))
     assert archives, "changed chapter should be archived before overwrite"
+
+
+def test_append_book_adds_chapter_without_touching_existing_state(tmp_path: Path) -> None:
+    root = tmp_path / "series"
+    first = tmp_path / "ch1.txt"
+    first.write_text("Ch 1\n\nOne stays.\n", encoding="utf-8")
+    ingest_book_v2.ingest_book(
+        root,
+        series_id="hp",
+        title="Test",
+        author="A",
+        book_number=1,
+        sources=[first],
+        book_title="Book 1",
+        complete=False,
+    )
+    book = book_state.resolve_book(root, 1)
+    chapter = segment_state.load_chapter(segment_state.chapter_path(book, 1))
+    chapter["segments"][1]["target"] = "第一段译文。"
+    segment_state.save_chapter(segment_state.chapter_path(book, 1), chapter)
+    before = segment_state.chapter_path(book, 1).read_bytes()
+
+    second = tmp_path / "ch2.txt"
+    second.write_text("Two is new.\n\nSecond paragraph.\n", encoding="utf-8")
+    summary = ingest_book_v2.append_book(
+        root,
+        series_id="hp",
+        title="Test",
+        author="A",
+        book_number=1,
+        sources=[second],
+        book_title="Book 1",
+    )
+    assert summary["chapter_count"] == 2
+    assert summary["source_complete"] is False
+    assert segment_state.chapter_path(book, 1).read_bytes() == before
+    assert not (book / "archive").exists() or not list((book / "archive").glob("*"))
+
+    new = segment_state.load_chapter(segment_state.chapter_path(book, 2))
+    assert new["chapter"] == 2
+    assert new["title"] == "Chapter 2"
+    assert new["segments"][0]["kind"] == "heading"
+    assert new["segments"][0]["source"] == "Chapter 2"
+    texts = [seg["source"] for seg in new["segments"] if seg["kind"] == "text"]
+    assert texts == ["Two is new.", "Second paragraph."]
+
+    meta = json.loads((book / "meta.json").read_text(encoding="utf-8"))
+    assert [c["index"] for c in meta["chapters"]] == [1, 2]
+    work_md = (book / "source" / "work.md").read_text(encoding="utf-8")
+    assert "One stays." in work_md and "Two is new." in work_md
+
+
+def test_append_book_rejects_chapter_number_collision(tmp_path: Path) -> None:
+    root = tmp_path / "series"
+    first = tmp_path / "ch1.txt"
+    first.write_text("Ch 1\n\nOne.\n", encoding="utf-8")
+    ingest_book_v2.ingest_book(
+        root,
+        series_id="hp",
+        title="Test",
+        author="A",
+        book_number=1,
+        sources=[first],
+        book_title="Book 1",
+    )
+    duplicate = tmp_path / "duplicate.txt"
+    duplicate.write_text("Ch 1\n\nAgain.\n", encoding="utf-8")
+    book = book_state.resolve_book(root, 1)
+    try:
+        ingest_book_v2.append_book(
+            root,
+            series_id="hp",
+            title="Test",
+            author="A",
+            book_number=1,
+            sources=[duplicate],
+            book_title="Book 1",
+        )
+    except ValueError as exc:
+        assert "collide" in str(exc)
+    else:
+        raise AssertionError("duplicate chapter number should be rejected")
+    assert not segment_state.chapter_path(book, 1).with_name("ch-1.json").exists()
+
+
+def test_append_book_keeps_marked_chapter_number(tmp_path: Path) -> None:
+    root = tmp_path / "series"
+    first = tmp_path / "ch1.txt"
+    first.write_text("Ch 1\n\nOne.\n", encoding="utf-8")
+    ingest_book_v2.ingest_book(
+        root,
+        series_id="hp",
+        title="Test",
+        author="A",
+        book_number=1,
+        sources=[first],
+        book_title="Book 1",
+    )
+    book = book_state.resolve_book(root, 1)
+    before = segment_state.chapter_path(book, 1).read_bytes()
+
+    marked = tmp_path / "ch5.txt"
+    marked.write_text("Ch 5\n\nFive.\n", encoding="utf-8")
+    ingest_book_v2.append_book(
+        root,
+        series_id="hp",
+        title="Test",
+        author="A",
+        book_number=1,
+        sources=[marked],
+        book_title="Book 1",
+    )
+    assert segment_state.chapter_path(book, 1).read_bytes() == before
+    assert segment_state.chapter_path(book, 5).is_file()
+    meta = json.loads((book / "meta.json").read_text(encoding="utf-8"))
+    assert [c["index"] for c in meta["chapters"]] == [1, 5]
+
+
+def test_append_book_continues_numbering_across_sources(tmp_path: Path) -> None:
+    root = tmp_path / "series"
+    first = tmp_path / "ch1.txt"
+    first.write_text("Ch 1\n\nOne.\n", encoding="utf-8")
+    ingest_book_v2.ingest_book(
+        root,
+        series_id="hp",
+        title="Test",
+        author="A",
+        book_number=1,
+        sources=[first],
+        book_title="Book 1",
+    )
+    second = tmp_path / "ch2.txt"
+    second.write_text("Two.\n", encoding="utf-8")
+    third = tmp_path / "ch3.txt"
+    third.write_text("Three.\n", encoding="utf-8")
+    ingest_book_v2.append_book(
+        root,
+        series_id="hp",
+        title="Test",
+        author="A",
+        book_number=1,
+        sources=[second, third],
+        book_title="Book 1",
+        complete=True,
+    )
+    book = book_state.resolve_book(root, 1)
+    meta = json.loads((book / "meta.json").read_text(encoding="utf-8"))
+    assert [c["index"] for c in meta["chapters"]] == [1, 2, 3]
+    assert meta["source_complete"] is True
+    assert segment_state.load_chapter(segment_state.chapter_path(book, 2))["title"] == "Chapter 2"
+    assert segment_state.load_chapter(segment_state.chapter_path(book, 3))["title"] == "Chapter 3"
+
+
+def test_append_book_rejects_chapter_number_collision_without_writing(tmp_path: Path) -> None:
+    root = tmp_path / "series"
+    first = tmp_path / "ch1.txt"
+    first.write_text("Ch 1\n\nOne.\n", encoding="utf-8")
+    ingest_book_v2.ingest_book(
+        root,
+        series_id="hp",
+        title="Test",
+        author="A",
+        book_number=1,
+        sources=[first],
+        book_title="Book 1",
+    )
+    book = book_state.resolve_book(root, 1)
+    before = segment_state.chapter_path(book, 1).read_bytes()
+    duplicate = tmp_path / "duplicate.txt"
+    duplicate.write_text("Ch 1\n\nAgain.\n", encoding="utf-8")
+    try:
+        ingest_book_v2.append_book(
+            root,
+            series_id="hp",
+            title="Test",
+            author="A",
+            book_number=1,
+            sources=[duplicate],
+            book_title="Book 1",
+        )
+    except ValueError as exc:
+        assert "collide" in str(exc)
+    else:
+        raise AssertionError("duplicate chapter number should be rejected")
+    assert segment_state.chapter_path(book, 1).read_bytes() == before

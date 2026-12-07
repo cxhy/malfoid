@@ -89,6 +89,14 @@ works/<series-id>-<slug>/          # 一个系列一个根目录
   --author "<author>" \
   --book 2 --title-book "Book 2" \
   --snapshot downloads/<series-id>/snapshots/<timestamp>
+# 作者只更新一章：追加新章，不动已接入章节（--append 只能配 --source）
+.venv/bin/python tools/ingest_book_v2.py \
+  --series-root works/<series-id>-<slug> \
+  --series-id <series-id> \
+  --title "<series-title>" \
+  --author "<author>" \
+  --book 2 --title-book "Book 2" \
+  --source downloads/<series-id>/ch16 --append
 
 # 2. 预扫描（整本书源齐了再跑；默认 effort none）
 .venv/bin/python tools/prescan_book.py works/<series>/books/book-01 --workers 1
@@ -177,6 +185,7 @@ Pandoc 在项目 venv 里；`build_html.py` 需要 PATH 中包含 pypandoc 自�
 ## 参考
 
 - `docs/pipeline.md`：流水线契约和目录布局。
+- `CONTRIBUTING.md`：开发验证入口（ruff 检查/格式、pytest）和提交约定。
 - `docs/tools.md`：工具输入输出。
 - `docs/progress.md`：具体作品进度、待办和审查修复记录。
 - `profiles/hp-fanfic/`：HP 同人专用规则。

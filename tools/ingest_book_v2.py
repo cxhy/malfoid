@@ -95,6 +95,38 @@ def ingest_book(
     }
 
 
+def append_book(
+    series_root: Path,
+    *,
+    series_id: str,
+    title: str,
+    author: str,
+    book_number: int,
+    sources: list[Path],
+    book_title: str = "",
+    source_url: str = "",
+    complete: bool | None = None,
+) -> dict:
+    book = _ensure_book(
+        series_root,
+        series_id=series_id,
+        title=title,
+        author=author,
+        book_number=book_number,
+        book_title=book_title,
+        source_url=source_url,
+    )
+    paths = segment_state.append_sources(book, sources, complete=complete)
+    meta = json.loads((book / "meta.json").read_text(encoding="utf-8"))
+    return {
+        "series_root": str(series_root),
+        "book_dir": str(book),
+        "chapter_files": [str(path) for path in paths],
+        "chapter_count": meta.get("chapter_count", 0),
+        "source_complete": meta.get("source_complete", False),
+    }
+
+
 def ingest_snapshot(
     series_root: Path,
     snapshot: Path,
@@ -185,10 +217,20 @@ def main() -> None:
     source_group.add_argument("--snapshot", type=Path, help="downloads/<series>/snapshots/<id>")
     ap.add_argument("--chapter-offset", type=int, default=0)
     ap.add_argument("--incomplete", action="store_true")
+    ap.add_argument(
+        "--append", action="store_true", help="append new chapters without rewriting existing ones"
+    )
     ap.add_argument("--complete", action="store_true", help="mark a snapshot as complete")
     ap.add_argument("--allow-renumber", action="store_true")
     book_lock.add_lock_wait_argument(ap)
     args = ap.parse_args()
+
+    if args.append and args.snapshot:
+        ap.error("--append only applies to --source")
+    if args.append and args.chapter_offset:
+        ap.error("--chapter-offset does not apply to --append")
+    if args.append and args.allow_renumber:
+        ap.error("--allow-renumber only applies to --snapshot")
 
     if args.snapshot:
 
@@ -210,6 +252,18 @@ def main() -> None:
     else:
 
         def action() -> dict:
+            if args.append:
+                return append_book(
+                    args.series_root,
+                    series_id=args.series_id,
+                    title=args.title,
+                    author=args.author,
+                    book_number=args.book,
+                    sources=args.source,
+                    book_title=args.title_book,
+                    source_url=args.source_url,
+                    complete=True if args.complete else (False if args.incomplete else None),
+                )
             return ingest_book(
                 args.series_root,
                 series_id=args.series_id,

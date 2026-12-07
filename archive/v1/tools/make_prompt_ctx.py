@@ -28,6 +28,7 @@ SCRIPTS = Path(__file__).resolve().parents[1] / ".pi/skills/translate-book/scrip
 sys.path.insert(0, str(SCRIPTS))
 
 from chunk_context import format_for_prompt, get_neighbor_context  # noqa: E402
+
 from glossary import format_terms_for_prompt, load_glossary, select_terms_for_chunk  # noqa: E402
 
 ROLLING_CHARS = 1200

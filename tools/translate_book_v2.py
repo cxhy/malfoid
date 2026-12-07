@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -115,6 +116,14 @@ def translate_book(
     stopped = False
     started = time.time()
     progress_path = progress_path or book_dir / "work_temp" / "progress.jsonl"
+
+    def check_deadline() -> None:
+        if max_seconds is not None and max_seconds > 0 and time.time() - started >= max_seconds:
+            raise TimeBudgetExceeded()
+
+    def report(message: str) -> None:
+        print(f"[translate] {message}", file=sys.stderr, flush=True)
+
     for path in paths:
         chapter_started = time.time()
         chapter = segment_state.load_chapter(path)
@@ -145,14 +154,26 @@ def translate_book(
                         if segment is not None and (segment.get("target") or "").strip():
                             to_polish.append(segment)
                     if to_polish:
-                        polished_results = polish_batch.polish_batch(
-                            client,
-                            to_polish,
-                            budget=budget,
-                            max_retries=max_retries,
-                            rules=polish_rules,
-                            glossary_terms=terms,
-                        )
+
+                        def save_polish_progress(results: list[dict[str, Any]]) -> None:
+                            polish_batch.apply_polished(chapter, results)
+                            segment_state.save_chapter(path, chapter)
+
+                        try:
+                            polished_results = polish_batch.polish_batch(
+                                client,
+                                to_polish,
+                                budget=budget,
+                                max_retries=max_retries,
+                                rules=polish_rules,
+                                glossary_terms=terms,
+                                on_batch=save_polish_progress,
+                                check_deadline=check_deadline,
+                                on_event=report,
+                            )
+                        except TimeBudgetExceeded:
+                            segment_state.save_chapter(path, chapter)
+                            raise
                         polished_stats = polish_batch.apply_polished(chapter, polished_results)
                         polished += polished_stats["applied"]
                         chapter_polished += polished_stats["applied"]
@@ -178,6 +199,8 @@ def translate_book(
                     context=context,
                     rules=translation_rules,
                     on_batch=handle_batch,
+                    check_deadline=check_deadline,
+                    on_event=report,
                 )
             except TimeBudgetExceeded:
                 stopped = True

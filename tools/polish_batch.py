@@ -16,6 +16,7 @@ from typing import Any, Callable
 import glossary_render
 from batch_translate import (
     DEFAULT_BATCH_BUDGET,
+    DEFAULT_BATCH_SEGMENTS,
     MAX_PROTOCOL_RETRIES,
     ProtocolError,
     apply_targets,
@@ -180,10 +181,13 @@ def plan_polish_batches(
     segments: list[dict[str, Any]],
     budget: int,
     measure=None,
+    max_segments: int | None = None,
 ) -> list[list[dict[str, Any]]]:
     """Pack segments by the token size of their existing translation target."""
     if budget <= 0:
         raise ValueError("batch budget must be positive")
+    if max_segments is not None and max_segments <= 0:
+        raise ValueError("max_segments must be positive")
     measure = measure or estimate_tokens
     batches: list[list[dict[str, Any]]] = []
     current: list[dict[str, Any]] = []
@@ -195,7 +199,9 @@ def plan_polish_batches(
                 f"segment {segment.get('index')} needs {size} units and exceeds "
                 f"the batch budget of {budget}"
             )
-        if current and used + size > budget:
+        if current and (
+            used + size > budget or (max_segments is not None and len(current) >= max_segments)
+        ):
             batches.append(current)
             current = []
             used = 0
@@ -234,9 +240,13 @@ def _fallback(
     segments: list[dict[str, Any]],
     rules: str | None = None,
     glossary_terms: list[Any] | None = None,
+    check_deadline: Callable[[], None] | None = None,
+    on_result: Callable[[dict[str, Any]], None] | None = None,
 ) -> list[dict[str, Any]]:
     results = []
     for segment in segments:
+        if check_deadline is not None:
+            check_deadline()
         try:
             targets = validate_polish_output(
                 call_client(
@@ -251,25 +261,24 @@ def _fallback(
             ):
                 raise ValueError("polished target changed segment structure")
         except Exception as exc:
-            results.append(
-                _result(
-                    segment,
-                    target=None,
-                    error=_error_text(exc),
-                    attempts=1,
-                    stage="fallback",
-                )
+            result = _result(
+                segment,
+                target=None,
+                error=_error_text(exc),
+                attempts=1,
+                stage="fallback",
             )
         else:
-            results.append(
-                _result(
-                    segment,
-                    target=targets[0],
-                    error=None,
-                    attempts=1,
-                    stage="fallback",
-                )
+            result = _result(
+                segment,
+                target=targets[0],
+                error=None,
+                attempts=1,
+                stage="fallback",
             )
+        results.append(result)
+        if on_result is not None:
+            on_result(result)
     return results
 
 
@@ -283,6 +292,9 @@ def polish_batch(
     rules: str | None = None,
     glossary_terms: list[Any] | None = None,
     on_batch: Callable[[list[dict[str, Any]]], None] | None = None,
+    check_deadline: Callable[[], None] | None = None,
+    on_event: Callable[[str], None] | None = None,
+    max_segments: int | None = DEFAULT_BATCH_SEGMENTS,
 ) -> list[dict[str, Any]]:
     """Polish translated segments with an equal-length completeness contract.
 
@@ -290,7 +302,9 @@ def polish_batch(
     are retried up to ``max_retries`` additional times. If the batch cannot be
     planned or all attempts fail, every segment gets one fallback call. The
     returned list follows input order and contains one result per segment.
-    ``on_batch`` is called with each batch's results as soon as they are ready.
+    ``on_batch`` is called with each batch's results as soon as they are ready;
+    during fallback it receives one result at a time so progress persists.
+    ``check_deadline`` runs before each retry and fallback call.
     """
     segments = list(segments)
     if not segments:
@@ -300,19 +314,34 @@ def polish_batch(
         if not isinstance(target, str) or not target.strip():
             raise ValueError(f"segment {segment.get('index')} has no translation to polish")
 
+    def event(message: str) -> None:
+        if on_event is not None:
+            on_event(message)
+
+    def fallback(parts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return _fallback(
+            client,
+            parts,
+            rules,
+            glossary_terms,
+            check_deadline=check_deadline,
+            on_result=(lambda result: on_batch([result])) if on_batch is not None else None,
+        )
+
     try:
-        batches = plan_polish_batches(segments, budget, measure)
+        batches = plan_polish_batches(segments, budget, measure, max_segments=max_segments)
     except ValueError:
-        results = _fallback(client, segments, rules, glossary_terms)
-        if on_batch is not None:
-            on_batch(results)
-        return results
+        event("polish batch plan failed; falling back to single-segment calls")
+        return fallback(segments)
 
     results: list[dict[str, Any]] = []
-    for batch in batches:
+    for batch_number, batch in enumerate(batches, 1):
         batch_results: list[dict[str, Any]] = []
         attempts = 0
+        fallback_used = False
         for _ in range(max_retries + 1):
+            if check_deadline is not None:
+                check_deadline()
             attempts += 1
             try:
                 targets = validate_polish_output(
@@ -323,6 +352,10 @@ def polish_batch(
                     len(batch),
                 )
             except ProtocolError:
+                event(
+                    f"polish batch {batch_number}/{len(batches)} protocol failure "
+                    f"(attempt {attempts}/{max_retries + 1}, {len(batch)} segments)"
+                )
                 continue
             pairs = list(zip(batch, targets))
             normalized = []
@@ -333,6 +366,10 @@ def polish_batch(
                 not _preserves_structure(segment.get("target") or "", target, segment.get("source"))
                 for segment, target in normalized
             ):
+                event(
+                    f"polish batch {batch_number}/{len(batches)} changed segment structure "
+                    f"(attempt {attempts}/{max_retries + 1})"
+                )
                 continue
             for segment, target in normalized:
                 batch_results.append(
@@ -340,9 +377,14 @@ def polish_batch(
                 )
             break
         else:
-            batch_results.extend(_fallback(client, batch, rules, glossary_terms))
+            event(
+                f"polish batch {batch_number}/{len(batches)} falling back to "
+                f"{len(batch)} single-segment calls"
+            )
+            batch_results.extend(fallback(batch))
+            fallback_used = True
         results.extend(batch_results)
-        if on_batch is not None:
+        if on_batch is not None and not fallback_used:
             on_batch(batch_results)
 
     return results

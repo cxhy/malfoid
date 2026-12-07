@@ -293,3 +293,53 @@ def test_term_occurrence_count_handles_aliases_and_boundaries() -> None:
     term = {"source": "Ron", "aliases": ["Ronald"]}
     text = "Ron waited. Ronald spoke. Wrong turn."
     assert batch_translate.term_occurrence_count(term, text) == 2
+
+
+def test_plan_batch_starts_a_new_batch_at_the_segment_cap() -> None:
+    segments = [_segment(i, "x") for i in range(5)]
+    batches = batch_translate.plan_batch(segments, 100, measure=len, max_segments=2)
+    assert [len(batch) for batch in batches] == [2, 2, 1]
+
+
+def test_translate_batch_persists_fallback_results_one_at_a_time() -> None:
+    segments = [_segment(0, "One."), _segment(1, "Two."), _segment(2, "Three.")]
+    wrong = _payload("一", "二")
+    client = SequenceClient([wrong, wrong, wrong, _single("一"), _single("二"), _single("三")])
+    seen: list[list[dict]] = []
+    events: list[str] = []
+    results = batch_translate.translate_batch(
+        client,
+        segments,
+        budget=2000,
+        on_batch=seen.append,
+        on_event=events.append,
+    )
+    assert [r["target"] for r in results] == ["一", "二", "三"]
+    assert [len(batch) for batch in seen] == [1, 1, 1]
+    assert any("protocol failure" in event for event in events)
+    assert any("falling back" in event for event in events)
+
+
+def test_translate_batch_checks_the_deadline_before_each_fallback_call() -> None:
+    segments = [_segment(0, "One."), _segment(1, "Two."), _segment(2, "Three.")]
+    wrong = _payload("一", "二")
+    client = SequenceClient([wrong, wrong, wrong, _single("一"), _single("二"), _single("三")])
+    seen: list[list[dict]] = []
+    calls = 0
+
+    def check_deadline() -> None:
+        nonlocal calls
+        calls += 1
+        if calls >= 5:
+            raise RuntimeError("deadline")
+
+    with pytest.raises(RuntimeError, match="deadline"):
+        batch_translate.translate_batch(
+            client,
+            segments,
+            budget=2000,
+            on_batch=seen.append,
+            check_deadline=check_deadline,
+        )
+    assert [len(batch) for batch in seen] == [1]
+    assert len(client.prompts) == 4
