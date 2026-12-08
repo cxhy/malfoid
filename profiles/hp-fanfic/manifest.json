@@ -12,13 +12,25 @@
     "story_bible": "story_bible.md",
     "book_review": "book_review.md"
   },
-  "forbidden_names": ["达西"],
-  "foreign_text_allowlist": ["Erised stra ehru oyt ube cafru oyt on wohsi"],
+  "forbidden_names": [
+    "达西"
+  ],
+  "foreign_text_allowlist": [
+    "Erised stra ehru oyt ube cafru oyt on wohsi",
+    "Mal"
+  ],
   "female_draco": {
     "full": "德拉科妮娅·马尔福",
     "short": "德拉科妮娅",
     "nickname": "德拉",
-    "source_forms": ["Darcy", "Draco", "Draconia", "Darcy Malfoy", "Draco Malfoy", "Draconia Malfoy"],
+    "source_forms": [
+      "Darcy",
+      "Draco",
+      "Draconia",
+      "Darcy Malfoy",
+      "Draco Malfoy",
+      "Draconia Malfoy"
+    ],
     "pronoun": "她"
   },
   "continuity_fields": [
@@ -30,5 +42,7 @@
     "关系与称呼",
     "咒语与专名"
   ],
-  "skills": {"polish": "translation-polish-zh"}
+  "skills": {
+    "polish": "translation-polish-zh"
+  }
 }

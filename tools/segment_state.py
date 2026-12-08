@@ -430,7 +430,7 @@ def _paragraph_blocks(text: str) -> list[str]:
     return [block for block in re.split(r"\n\s*\n", text) if block.strip()]
 
 
-_SEPARATOR_RE = re.compile(r"^\s*(?:-{3,}|—{2,}|－{2,})\s*$")
+_SEPARATOR_RE = re.compile(r"^\s*(?:[—－-]{2,}|—)\s*$")
 _SOURCE_SENTENCE_END_RE = re.compile(r"""[.!?…。！？]+["'”’)\]]*\s*$""")
 
 
@@ -473,12 +473,17 @@ def translated_separator_count(source: str, target: str) -> int:
     return len([unit for unit in _target_units(source, target) if _is_separator_block(unit)])
 
 
-_SOURCE_SENTENCE_RE = re.compile(r"""[.!?]+["'”’)\]]*(?=\s|$)""")
+_SOURCE_SENTENCE_RE = re.compile(r"""[.!?…]+["'”’)\]]*(?=\s|$)""")
 _TARGET_SENTENCE_RE = re.compile(r"[。！？…]+[”’）]*")
+_SOURCE_ELLIPSIS_RE = re.compile(r"(?:\s*\.\s*){3,}")
 
 
 def _source_sentence_counts(paragraphs: list[str]) -> list[int]:
-    return [len(_SOURCE_SENTENCE_RE.findall(paragraph)) or 1 for paragraph in paragraphs]
+    counts: list[int] = []
+    for paragraph in paragraphs:
+        normalized = _SOURCE_ELLIPSIS_RE.sub(". ", paragraph)
+        counts.append(len(_SOURCE_SENTENCE_RE.findall(normalized)) or 1)
+    return counts
 
 
 def _target_sentence_counts(paragraphs: list[str]) -> list[int]:

@@ -135,15 +135,21 @@ def test_write_delivery_keeps_single_markdown_when_under_limit(tmp_path: Path) -
     assert result.markdown_parts == []
 
 
-def test_write_delivery_per_chapter_mode_writes_one_part_per_chapter(tmp_path: Path) -> None:
+def test_write_delivery_per_chapter_mode_writes_one_chapter_file_per_chapter(
+    tmp_path: Path,
+) -> None:
     book = _write_book_with_sized_chapters(tmp_path, [40, 40, 40, 40])
     result = book_delivery.write_delivery(book, split_chars=100, split_mode="per-chapter")
     assert len(result.markdown_parts) == 4
     for index, path in enumerate(result.markdown_parts, start=1):
+        assert path == book / "translation" / f"Book One - Ch {index:02d}.md"
+        assert path.is_file()
+        assert path.with_suffix(".html").is_file()
         text = path.read_text(encoding="utf-8")
         assert text.count("# 第") == 1
         assert text.count("章") == 1
         assert len(text) <= 100
+    assert not (book / "translation" / "Book One - Part 1.md").exists()
 
 
 def test_write_delivery_reads_per_chapter_mode_from_meta(tmp_path: Path) -> None:
@@ -154,6 +160,9 @@ def test_write_delivery_reads_per_chapter_mode_from_meta(tmp_path: Path) -> None
     meta_path.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
     result = book_delivery.write_delivery(book, split_chars=100)
     assert len(result.markdown_parts) == 4
+    assert [path.name for path in result.markdown_parts] == [
+        f"Book One - Ch {index:02d}.md" for index in range(1, 5)
+    ]
 
 
 def test_split_markdown_per_chapter_rejects_an_oversized_chapter() -> None:

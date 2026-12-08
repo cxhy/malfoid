@@ -35,3 +35,6 @@ htmlcov/
 *.swp
 *.bak
 *.orig
+
+# Background run logs (scratch)
+work_logs/

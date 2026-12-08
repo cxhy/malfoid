@@ -305,6 +305,17 @@ def part_paths(book_dir: Path, title: str, count: int) -> list[Path]:
     return [output_dir / f"{name} - Part {index}.md" for index in range(1, count + 1)]
 
 
+def _chapter_numbers_for_split(book_dir: Path) -> list[int | float]:
+    """Return chapter numbers in rendered order for per-chapter split files."""
+    chapters_dir = Path(book_dir) / "source" / segment_state.CHAPTERS_DIR
+    numbers: list[int | float] = []
+    for path in sorted(chapters_dir.glob("ch-*.json"), key=lambda item: item.name):
+        match = re.search(r"(\d+(?:\.\d+)?)$", path.stem)
+        if match:
+            numbers.append(segment_state.chapter_number(match.group(1)))
+    return numbers
+
+
 SPLIT_MODES = ("balanced", "per-chapter")
 
 
@@ -400,9 +411,11 @@ def write_delivery(
     given and the Markdown exceeds it, chapter-boundary parts are written as
     ``<title> - Part N.md``. ``split_mode`` selects the packing policy:
     ``balanced`` (the default) packs chapters into the fewest parts, while
-    ``per-chapter`` writes one Part per chapter. A book can override the default
-    with ``"split_mode": "per-chapter"`` in ``meta.json``. A single chapter
-    larger than the limit is an error: parts never split inside a chapter.
+    ``per-chapter`` writes one ``<title> - Ch NN`` file per chapter instead of
+    Part files, so readers confirm a chapter by its own number. A book can
+    override the default with ``"split_mode": "per-chapter"`` in ``meta.json``.
+    A single chapter larger than the limit is an error: parts never split inside
+    a chapter.
     """
     book = Path(book_dir)
     resolved_mode = split_mode or _meta_split_mode(book)
@@ -445,14 +458,32 @@ def write_delivery(
         stale.unlink()
     for stale in output_dir.glob(f"{name} - Part *.html"):
         stale.unlink()
+    if resolved_mode == "per-chapter":
+        for stale in output_dir.glob(f"{name} - Ch *.md"):
+            stale.unlink()
+        for stale in output_dir.glob(f"{name} - Ch *.html"):
+            stale.unlink()
     if split_chars is not None:
         if resolved_mode == "per-chapter":
             texts = split_markdown_per_chapter(markdown, split_chars)
+            numbers = _chapter_numbers_for_split(book)
+            if len(numbers) != len(texts):
+                raise ValueError("per-chapter split count does not match chapter state")
+            for number, text in zip(numbers, texts):
+                markdown_part, html_part = chapter_delivery_paths(book, resolved_title, number)
+                markdown_part.write_text(text, encoding="utf-8")
+                build_html.build_from(
+                    book,
+                    markdown_part,
+                    html_part,
+                    f"{resolved_title} - Ch {segment_state.chapter_slug(number)}",
+                )
+                parts.append(markdown_part)
         else:
             texts = split_markdown(markdown, split_chars)
-        parts = part_paths(book, resolved_title, len(texts))
-        for path, text in zip(parts, texts):
-            path.write_text(text, encoding="utf-8")
+            parts = part_paths(book, resolved_title, len(texts))
+            for path, text in zip(parts, texts):
+                path.write_text(text, encoding="utf-8")
     return DeliveryResult(
         title=resolved_title,
         markdown=markdown_path,

@@ -582,6 +582,21 @@ def test_render_repairs_missing_embedded_separator_from_source() -> None:
     )
 
 
+def test_render_repairs_single_em_dash_source_separator() -> None:
+    chapter = {
+        "segments": [
+            {
+                "index": 0,
+                "kind": "text",
+                "source": "—",
+                "source_hash": segment_state.source_hash("—"),
+                "target": "——",
+            }
+        ]
+    }
+    assert segment_state.render_markdown(chapter, translated=True) == ("—")
+
+
 def test_render_replaces_target_only_em_dash_separator_with_source_separator() -> None:
     chapter = {
         "segments": [

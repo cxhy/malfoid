@@ -20,8 +20,9 @@ from typing import Any
 
 import segment_state
 
-_SOURCE_SENTENCE_RE = re.compile(r"""[.!?]+["'”’)\]]*(?=\s|$)""")
+_SOURCE_SENTENCE_RE = re.compile(r"""[.!?…]+["'”’)\]]*(?=\s|$)""")
 _TARGET_SENTENCE_RE = re.compile(r"[。！？…]+[”’）]*")
+_SOURCE_ELLIPSIS_RE = re.compile(r"(?:\s*\.\s*){3,}")
 _SEPARATOR_RE = re.compile(r"(?m)^---\s*$")
 
 SHORT_ERROR_RATIO = 0.5
@@ -35,7 +36,9 @@ SEPARATOR_TAIL_MIN_SENTENCE_RATIO = 0.9
 
 
 def _source_sentences(text: str) -> int:
-    return len(_SOURCE_SENTENCE_RE.findall(text))
+    # Spaced ellipses (". . .") are one sentence boundary, not one per dot.
+    normalized = _SOURCE_ELLIPSIS_RE.sub(". ", text)
+    return len(_SOURCE_SENTENCE_RE.findall(normalized))
 
 
 def _target_sentences(text: str) -> int:

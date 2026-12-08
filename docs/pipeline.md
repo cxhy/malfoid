@@ -412,7 +412,8 @@ Delivery modes:
 - **Full book** — writes `<title>.md` + `<title>.html`. If Markdown exceeds
   `--split-md-chars` (default 90,000), it also writes chapter-boundary parts
   `<title> - Part N.md`. `balanced` packs chapters into the fewest parts;
-  `per-chapter` writes one part per chapter. Parts never split inside a chapter.
+  `per-chapter` writes one `<title> - Ch NN.md` + `.html` per chapter instead of
+  Part files. Parts never split inside a chapter.
 - **Selected chapters** — `--chapters` writes `<title> - Ch NN.md` + `.html` and does
   not write full-book files, so an unfinished book never looks complete.
 

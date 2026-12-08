@@ -141,3 +141,12 @@ def test_coverage_report_rejects_unknown_chapter_selection(tmp_path: Path) -> No
         translation_coverage.coverage_report(book, chapters=[1, 99])
     with pytest.raises(ValueError):
         translation_coverage.coverage_report(book, chapters=[])
+
+
+def test_source_ellipses_count_as_one_sentence_boundary() -> None:
+    assert translation_coverage._source_sentences('"Wait . . . what?"') == 2
+    assert translation_coverage._source_sentences('"A... B. C."') == 3
+
+
+def test_source_unicode_ellipsis_counts_as_sentence_boundary() -> None:
+    assert translation_coverage._source_sentences("“Wait… what?”") == 2
