@@ -288,6 +288,24 @@ previous target. Applied segments are recorded in `work_temp/fix_review/state.js
 reruns are idempotent. `--dry-run` is plan-only and makes no model calls or writes.
 Failed targets go to `work_temp/fix_review/manual_queue.json` and `.md`.
 
+## 6a. Update glossary from review
+
+```bash
+.venv/bin/python tools/glossary_from_review.py works/<series>/books/book-NN \
+  --review-dir works/<series>/books/book-NN/translation/review/ch-NN \
+  [--dry-run] [--allow-unresolved]
+```
+
+Review terminology candidates are not written back by the review or fix runner.
+This tool reads confirmed `terminology` issues from a review report and sends them in
+small batches to a low-effort model. Decisions are `alias` (add an alias to an
+existing term), `variant` (add a forbidden Chinese variant without changing the
+canonical target), `new` (add a series term), `ignore` (no glossary change), or
+`unresolved`. Validation rejects unknown term ids, English or non-Chinese new targets,
+missing forbidden variants, duplicate ids, and incomplete decisions. Valid decisions
+write the series master and sync every book copy; the global glossary is untouched.
+Unresolved decisions block writes by default, so the report stays auditable.
+
 ## 7. Chinese fluency check
 
 The translation/polish path optimizes fidelity and removes translationese. The
@@ -582,6 +600,7 @@ Per-run backups also exist for polish/readability (`archive/repolish-<timestamp>
 | Repolish | `repolish_book_v2.py` | rewritten targets with backup |
 | Review | `review_book_v2.py` | `translation/review/` |
 | Fix | `fix_review_issues.py` | corrected targets + manual queue |
+| Glossary from review | `glossary_from_review.py` | validated series terms/aliases/forbidden variants |
 | Fluency calibrate | `readability_calibrate.py` | `work_temp/readability/calibration/` |
 | Fluency edit | `readability_pass.py` | `work_temp/readability/pass/ch-NN/` |
 | Verify | `verify_book.py` | machine-readable report |

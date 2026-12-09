@@ -32,7 +32,7 @@ works/<series-id>-<slug>/          # 一个系列一个根目录
 3. **预扫描**：整本书源齐了再做；`prescan_book.py` 按章并行（默认 2），生成 digest、style brief、synopsis、book story bible，并合并进系列 bible。
 4. **翻译**：`translate_book_v2.py` 先做 AI 术语对齐（系列书默认；low effort；覆盖缺口先由模型提出 alias/新词/忽略/未决，确定性校验后写入系列主表并同步书副本，未决或仍有缺口则拒绝开始翻译），再按 token 预算打包，等长 JSON 数组，校验数量/完整/非空；协议失败重试 2 次，最后逐段回退，不静默丢段。
 5. **润色**：翻译入口默认接着润色，固定轻改；加载 `translation-polish-zh` skill 的轻改模式（只取对照原文润色的部分，不含翻译流程），项目 `polish.md` 作为最高优先级覆盖；只改句子、节奏、对白和翻译腔，段落顺序不变，不新增原文没有的动作、感官细节或心理活动。润色的硬约束只保留段落分隔符和场景分隔符；段首/段尾引号变化作为 warning 放行，交给审查和交付检查兜底，不把原作者标点或错别字当成结构错误。
-6. **审查**：`review_book_v2.py` 默认按全书连续块审查；`--chapters` 只审选定章，报告写到 `translation/review/ch-NN`（多章为 `ch-08-ch-09`），`--limit-blocks` 的冒烟结果写到 `ch-NN/smoke`。审查范围与本次交付单元一致：按章交付审该章，按 Part 交付审该 Part 的章号集合，整本交付审全书；每次交付前至少跑一次对应范围审查。结构化 JSON + JSON mode，非法输出递归二分到单段，单段有限重试，总调用有预算；原始失败响应落 `work_temp/review_traces/`；候选经证据核对，矛盾做冲突仲裁；只出建议，不改正文。审查注入 profile 规则，避免把 AU 改动“纠正”回原著。v2 审查同时承担忠实度（漏译/增译/误译/语义反转）和跨章一致性；证据核对会读取术语表，`terminology` 候选精确命中 `forbidden_targets` 时确定性确认，不再被证据层自我否决。审查轮次和修复结果写入 `translation/review/issue_ledger.json`：每条问题按章节/段/原文哈希建稳定槽位，记录 confirmed、unresolved、not_rereported（全范围复审未再报）、dismissed、fixed、still_failing、manual_edit；台账只作审计，不改正文。
+6. **审查**：`review_book_v2.py` 默认按全书连续块审查；`--chapters` 只审选定章，报告写到 `translation/review/ch-NN`（多章为 `ch-08-ch-09`），`--limit-blocks` 的冒烟结果写到 `ch-NN/smoke`。审查范围与本次交付单元一致：按章交付审该章，按 Part 交付审该 Part 的章号集合，整本交付审全书；每次交付前至少跑一次对应范围审查。结构化 JSON + JSON mode，非法输出递归二分到单段，单段有限重试，总调用有预算；原始失败响应落 `work_temp/review_traces/`；候选经证据核对，矛盾做冲突仲裁；只出建议，不改正文。审查注入 profile 规则，避免把 AU 改动“纠正”回原著。v2 审查同时承担忠实度（漏译/增译/误译/语义反转）和跨章一致性；证据核对会读取术语表，`terminology` 候选精确命中 `forbidden_targets` 时确定性确认，不再被证据层自我否决。审查轮次和修复结果写入 `translation/review/issue_ledger.json`：每条问题按章节/段/原文哈希建稳定槽位，记录 confirmed、unresolved、not_rereported（全范围复审未再报）、dismissed、fixed、still_failing、manual_edit；台账只作审计，不改正文。审查发现的 terminology 候选用 `glossary_from_review.py` 回写系列主表：模型判 alias/new/variant/ignore/unresolved，确定性校验后写系列主表并同步书副本；未决默认拒绝写入。
 7. **交付**：`book_delivery.py` 先自动把书内新词回并系列主表并同步全系列（不回并全局表；有冲突默认拒绝交付，`--allow-glossary-conflicts` 仅排障），再从段落状态渲染完整 `translation/<Title>.md`，用 `build_html.py` + `template.html` 生成单份 HTML；Markdown 超过 90,000 字符时，额外按章边界均匀切出 `translation/<Title> - Part N.md`；书 `meta.json` 设 `split_mode: per-chapter` 时，每章写 `translation/<Title> - Ch NN.md` + `.html`。`--chapters` 则只交付选定章，每章写 `translation/<Title> - Ch NN.md` + `.html`，不写未完成的全书文件。
 
 ## 关键规则
@@ -130,6 +130,12 @@ works/<series-id>-<slug>/          # 一个系列一个根目录
 # 按章修复：指向该章的审查目录
 .venv/bin/python tools/fix_review_issues.py works/<series>/books/book-02 \
   --review-dir works/<series>/books/book-02/translation/review/ch-08 --effort low
+
+# 5b. 审查术语回写术语表（读取已确认 terminology 问题；模型判 alias/new/variant/ignore/unresolved，校验后写系列主表并同步；未决默认拒绝）
+.venv/bin/python tools/glossary_from_review.py works/<series>/books/book-01 \
+  --review-dir works/<series>/books/book-01/translation/review/ch-01 --dry-run
+.venv/bin/python tools/glossary_from_review.py works/<series>/books/book-01 \
+  --review-dir works/<series>/books/book-01/translation/review/ch-01 --effort low
 
 # 6. 交付 Markdown + HTML（先自动回并术语到系列主表并同步全系列；默认先跑 verify_book，失败不交付；章标题按章号/范围确定性生成）
 .venv/bin/python tools/book_delivery.py works/<series>/books/book-01 \
