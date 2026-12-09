@@ -125,6 +125,21 @@ def test_apply_window_edits_rejects_structure_change() -> None:
     assert "structure changed" in result["failures"][0]
 
 
+def test_apply_window_edits_accepts_quote_change_with_warning() -> None:
+    chapter = {
+        "segments": [
+            _segment(0, "“Hello,” she said.", "“你好，”她说。"),
+        ]
+    }
+    window = _window([{"text": "“你好，”她说。", "segment_index": 0}])
+    edits = [{"before": "“你好，”", "after": "你好，", "reason": "引号调整"}]
+    result = readability._apply_window_edits(chapter, window, edits)
+    assert result["applied"] is True
+    assert result["failures"] == []
+    assert result["quote_warnings"] == [{"segment_index": 0, "warning": "quote_boundary_changed"}]
+    assert chapter["segments"][0]["target"] == "你好，她说。"
+
+
 def test_apply_window_edits_rejects_cross_paragraph_before() -> None:
     chapter = {
         "segments": [

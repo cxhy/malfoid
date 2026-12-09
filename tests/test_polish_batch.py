@@ -76,6 +76,22 @@ def test_polish_batch_aligned_output_returns_one_target_per_segment() -> None:
     assert "第一段" in client.prompts[0]
 
 
+def test_polish_batch_accepts_quote_boundary_change_with_warning() -> None:
+    segments = [
+        _segment(0, "One.", "“甲”"),
+        _segment(1, "Two.", "乙"),
+    ]
+    client = SequenceClient([_payload("甲", "润色乙")])
+    results = polish_batch.polish_batch(client, segments, budget=2000)
+    assert [r["target"] for r in results] == ["甲", "润色乙"]
+    assert [r["error"] for r in results] == [None, None]
+    assert [r["stage"] for r in results] == ["batch", "batch"]
+    assert [r["structure_warnings"] for r in results] == [
+        ["quote_boundary_changed"],
+        [],
+    ]
+
+
 def test_polish_batch_accepts_an_object_client() -> None:
     segments = [_segment(0, "One.", "第一段")]
     client = ObjectClient(_payload("润色一"))
@@ -290,20 +306,24 @@ def test_polish_rejects_added_separator() -> None:
     assert results[0]["attempts"] == 2
 
 
-def test_polish_rejects_unbalanced_quote() -> None:
+def test_polish_accepts_unbalanced_quote_change_with_warning() -> None:
     segment = _segment(0, "One.", "“甲”")
-    client = SequenceClient([_payload("甲”"), _payload("“甲”")])
+    client = SequenceClient([_payload("甲”")])
     results = polish_batch.polish_batch(client, [segment], budget=2000)
-    assert results[0]["target"] == "“甲”"
-    assert results[0]["attempts"] == 2
+    assert results[0]["target"] == "甲”"
+    assert results[0]["error"] is None
+    assert results[0]["attempts"] == 1
+    assert results[0]["structure_warnings"] == ["quote_boundary_changed"]
 
 
-def test_polish_rejects_moved_boundary_quote() -> None:
+def test_polish_accepts_moved_boundary_quote_with_warning() -> None:
     segment = _segment(0, "One.", "“甲”")
-    client = SequenceClient([_payload("甲"), _payload("“甲”")])
+    client = SequenceClient([_payload("甲")])
     results = polish_batch.polish_batch(client, [segment], budget=2000)
-    assert results[0]["target"] == "“甲”"
-    assert results[0]["attempts"] == 2
+    assert results[0]["target"] == "甲"
+    assert results[0]["error"] is None
+    assert results[0]["attempts"] == 1
+    assert results[0]["structure_warnings"] == ["quote_boundary_changed"]
 
 
 def test_polish_accepts_preserved_unbalanced_boundary_quote() -> None:
@@ -313,14 +333,17 @@ def test_polish_accepts_preserved_unbalanced_boundary_quote() -> None:
     assert results[0]["target"] == "“甲。"
     assert results[0]["error"] is None
     assert results[0]["attempts"] == 1
+    assert results[0]["structure_warnings"] == []
 
 
-def test_polish_rejects_changed_unbalanced_boundary_quote() -> None:
+def test_polish_accepts_changed_unbalanced_boundary_quote_with_warning() -> None:
     segment = _segment(0, "One.", "“甲")
-    client = SequenceClient([_payload("“甲”"), _payload("“甲")])
+    client = SequenceClient([_payload("“甲”")])
     results = polish_batch.polish_batch(client, [segment], budget=2000)
-    assert results[0]["target"] == "“甲"
-    assert results[0]["attempts"] == 2
+    assert results[0]["target"] == "“甲”"
+    assert results[0]["error"] is None
+    assert results[0]["attempts"] == 1
+    assert results[0]["structure_warnings"] == ["quote_boundary_changed"]
 
 
 def test_polish_accepts_source_balanced_quote_repair() -> None:
@@ -331,11 +354,14 @@ def test_polish_accepts_source_balanced_quote_repair() -> None:
     assert results[0]["target"] == "“甲”"
     assert results[0]["error"] is None
     assert results[0]["attempts"] == 1
+    assert results[0]["structure_warnings"] == []
 
 
-def test_polish_rejects_closing_source_unbalanced_quote() -> None:
+def test_polish_accepts_closing_source_unbalanced_quote_with_warning() -> None:
     segment = _segment(0, "“One", "“甲")
-    client = SequenceClient([_payload("“甲”"), _payload("“甲")])
+    client = SequenceClient([_payload("“甲”")])
     results = polish_batch.polish_batch(client, [segment], budget=2000)
-    assert results[0]["target"] == "“甲"
-    assert results[0]["attempts"] == 2
+    assert results[0]["target"] == "“甲”"
+    assert results[0]["error"] is None
+    assert results[0]["attempts"] == 1
+    assert results[0]["structure_warnings"] == ["quote_boundary_changed"]

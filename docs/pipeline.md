@@ -198,11 +198,14 @@ in `轻改` mode and appends the profile's `polish.md` last as a highest-priorit
 override. The prompt carries each segment's source alongside its target, so polish can
 check fidelity as well as translationese. It only changes sentences, rhythm, dialogue,
 and translation-like phrasing; paragraph order and story facts stay fixed. Structural
-validation checks paragraph breaks, separators, and quote boundaries.
-Quote validation compares a signature (open/close counts, starts with an open quote,
-ends with a close quote) against the original target; a dropped closing quote can be
-repaired when the source is balanced, while a wrongly added closing quote is rejected.
-Polish failures retry, then fall back to the original target and are recorded.
+validation checks paragraph breaks and separators. Quote-boundary changes are accepted
+with a `quote_boundary_changed` warning instead of a rejection: punctuation
+normalization, a segment-internal quote move, or repairing an author's unbalanced quote
+are editorial decisions. The warning is recorded in the polish result and progress log,
+and `verify_book.py` adds its own advisory `quote_structure` warning by comparing source
+and target quote counts. Semantic and dialogue-boundary errors remain the review stage's
+job. Polish protocol failures retry, then fall back to the original target and are
+recorded.
 
 There is no separate per-chunk proofread stage in v2. Fidelity is checked by review.
 
@@ -255,6 +258,13 @@ based on measured throughput gain.
 Chapter-scoped reports go under `translation/review/ch-NN` (multiple chapters use
 `ch-08-ch-09`); `--limit-blocks 1` writes a smoke report under `.../smoke` so prompt
 changes can be tested without overwriting the full review.
+
+Review scope must match the delivery unit: a chapter delivery is reviewed
+chapter-scoped, a Part delivery is reviewed over that Part's chapter set, and a
+full-book delivery is reviewed book-wide. Every delivery needs at least one review
+round at its own scope. Because `--parts` recomputes Part boundaries from the
+currently translated chapters, re-run the Part-scoped review if a Part's chapter set
+grows.
 
 ## 6. Fix review issues
 
@@ -354,7 +364,8 @@ An edit is applied only when:
 
 - `before` text is uniquely located in one segment target;
 - the replacement stays inside one segment;
-- paragraph breaks, quote boundaries, and segment structure are preserved;
+- paragraph breaks and segment structure are preserved; quote-boundary changes are
+  accepted and recorded as `quote_boundary_changed` warnings;
 - target length changes by no more than 20% or 20 characters.
 
 After applying a window, each changed segment gets a source-vs-target fidelity check

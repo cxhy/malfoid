@@ -85,6 +85,22 @@ def test_repolish_changes_text_and_keeps_heading(tmp_path: Path) -> None:
     assert json.loads(backup.read_text(encoding="utf-8"))["segments"][1]["target"] == "甲\n乙"
 
 
+def test_repolish_records_quote_warning_without_failing(tmp_path: Path) -> None:
+    book = _book(tmp_path)
+    path = segment_state.chapter_path(book, 1)
+    chapter = segment_state.load_chapter(path)
+    chapter["segments"][2]["target"] = "“丙”"
+    segment_state.save_chapter(path, chapter)
+    client = FakeClient([_payload("甲改\n乙", "丙")])
+    summary = repolish_book_v2.repolish_book(book, client)
+    assert summary["polished"] == 2
+    assert summary["failures"] == 0
+    assert summary["quote_warnings"] == 1
+    assert summary["warning_rows"][0]["structure_warnings"] == ["quote_boundary_changed"]
+    chapter = segment_state.load_chapter(path)
+    assert chapter["segments"][2]["target"] == "丙"
+
+
 def test_repolish_failure_keeps_original_target(tmp_path: Path) -> None:
     book = _book(tmp_path)
     client = FakeClient([_payload("only-one")])

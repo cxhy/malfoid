@@ -194,6 +194,63 @@ def _set_source_and_target(book: Path, source: str, target: str) -> None:
     segment_state.save_chapter(path, chapter)
 
 
+def test_verify_book_warns_on_quote_count_mismatch(tmp_path: Path) -> None:
+    book = _book(tmp_path)
+    _set_source_and_target(book, "“Hello,” she said.", "你好，她说。")
+    report = verify_book.verify_book(book)
+    assert report["ok"] is True
+    assert report["counts"]["quote_structure_warnings"] == 1
+    assert any(item["kind"] == "quote_structure" for item in report["warnings"])
+
+
+def test_verify_book_warns_when_target_breaks_balanced_quotes(tmp_path: Path) -> None:
+    book = _book(tmp_path)
+    _set_source_and_target(book, "“Hello,” she said.", "“你好，她说。")
+    report = verify_book.verify_book(book)
+    assert report["ok"] is True
+    assert report["counts"]["quote_structure_warnings"] == 1
+
+
+def test_verify_book_ignores_source_side_quote_imbalance(tmp_path: Path) -> None:
+    book = _book(tmp_path)
+    _set_source_and_target(book, "”Hello!”", "“你好！”")
+    report = verify_book.verify_book(book)
+    assert report["ok"] is True
+    assert report["counts"]["quote_structure_warnings"] == 0
+
+
+def test_verify_book_accepts_matching_quote_counts(tmp_path: Path) -> None:
+    book = _book(tmp_path)
+    _set_source_and_target(book, "“Hello,” she said.", "“你好，”她说。")
+    report = verify_book.verify_book(book)
+    assert report["ok"] is True
+    assert report["counts"]["quote_structure_warnings"] == 0
+
+
+def test_verify_book_accepts_straight_to_curly_quote_conversion(tmp_path: Path) -> None:
+    book = _book(tmp_path)
+    _set_source_and_target(book, '"Hello," she said.', "“你好，”她说。")
+    report = verify_book.verify_book(book)
+    assert report["ok"] is True
+    assert report["counts"]["quote_structure_warnings"] == 0
+
+
+def test_verify_book_warns_when_target_drops_straight_quoted_pair(tmp_path: Path) -> None:
+    book = _book(tmp_path)
+    _set_source_and_target(book, '"Hi," he said.', "你好，他说。")
+    report = verify_book.verify_book(book)
+    assert report["ok"] is True
+    assert report["counts"]["quote_structure_warnings"] == 1
+
+
+def test_verify_book_accepts_unmatched_straight_quote_source(tmp_path: Path) -> None:
+    book = _book(tmp_path)
+    _set_source_and_target(book, '"Hi, he said.', "“你好，”他说。")
+    report = verify_book.verify_book(book)
+    assert report["ok"] is True
+    assert report["counts"]["quote_structure_warnings"] == 0
+
+
 def test_verify_book_accepts_matching_single_newline_paragraphs(tmp_path: Path) -> None:
     book = _book(tmp_path)
     _set_source_and_target(book, "First line.\nSecond line.", "第一行。\n第二行。")

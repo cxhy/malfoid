@@ -76,8 +76,9 @@ def repolish_book(
     )
     progress_path = book_dir / "work_temp" / "repolish" / "progress.jsonl"
     started = time.time()
-    polished = failures = 0
+    polished = failures = quote_warnings = 0
     failure_rows: list[dict[str, Any]] = []
+    warning_rows: list[dict[str, Any]] = []
     stopped = False
     plan: list[dict[str, Any]] = []
 
@@ -105,7 +106,7 @@ def repolish_book(
         chapter_started = time.time()
         chapter = segment_state.load_chapter(path)
         selected = _polishable(chapter)
-        chapter_polished = chapter_failures = 0
+        chapter_polished = chapter_failures = chapter_quote_warnings = 0
         if not selected:
             _append_jsonl(
                 progress_path,
@@ -115,6 +116,7 @@ def repolish_book(
                     "segments": 0,
                     "polished": 0,
                     "failures": 0,
+                    "quote_warnings": 0,
                     "elapsed": round(time.time() - chapter_started, 2),
                 },
             )
@@ -124,7 +126,8 @@ def repolish_book(
         shutil.copy2(path, backup_dir / path.name)
 
         def handle_batch(results: list[dict[str, Any]]) -> None:
-            nonlocal polished, failures, chapter_polished, chapter_failures
+            nonlocal polished, failures, quote_warnings
+            nonlocal chapter_polished, chapter_failures, chapter_quote_warnings
             stats = polish_batch.apply_polished(chapter, results)
             polished += stats["applied"]
             chapter_polished += stats["applied"]
@@ -132,6 +135,10 @@ def repolish_book(
             failures += len(errors)
             chapter_failures += len(errors)
             failure_rows.extend({"chapter": chapter.get("chapter"), **result} for result in errors)
+            warned = [result for result in results if result.get("structure_warnings")]
+            quote_warnings += len(warned)
+            chapter_quote_warnings += len(warned)
+            warning_rows.extend({"chapter": chapter.get("chapter"), **result} for result in warned)
             segment_state.save_chapter(path, chapter)
             if max_seconds is not None and time.time() - started >= max_seconds:
                 raise TimeBudgetExceeded()
@@ -157,6 +164,7 @@ def repolish_book(
                 "segments": len(selected),
                 "polished": chapter_polished,
                 "failures": chapter_failures,
+                "quote_warnings": chapter_quote_warnings,
                 "elapsed": round(time.time() - chapter_started, 2),
             },
         )
@@ -171,6 +179,8 @@ def repolish_book(
         "polished": polished,
         "failures": failures,
         "failure_rows": failure_rows,
+        "quote_warnings": quote_warnings,
+        "warning_rows": warning_rows,
         "stopped": stopped,
         "backup_dir": str(backup_dir) if backup_dir.is_dir() else None,
         "elapsed": round(time.time() - started, 2),

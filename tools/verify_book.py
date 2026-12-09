@@ -29,6 +29,20 @@ BARE_DRACO = re.compile(r"(?<!妮娅)德拉科(?!妮娅)")
 HEADING_DIGIT = re.compile(r"[0-9]")
 
 
+def _quote_counts(text: str) -> tuple[int, int]:
+    """Count double-quote pairs, normalizing straight ASCII quotes to dialogue pairs.
+
+    A straight quote is ambiguous, so an even run contributes ``n // 2`` to both
+    sides; that makes ``"Hi,"`` and ``“嗨，”`` compare as the same one pair. An odd
+    run keeps the old both-sides contribution so an author's unmatched straight
+    quote does not by itself trigger a warning. This is advisory: source punctuation
+    may be wrong, so a mismatch is a warning rather than a delivery error.
+    """
+    straight = text.count('"')
+    extra = straight // 2 if straight % 2 == 0 else straight
+    return text.count("“") + extra, text.count("”") + extra
+
+
 class DeliveryVerificationError(RuntimeError):
     """Raised when a book fails a blocking delivery check."""
 
@@ -155,6 +169,35 @@ def verify_book(
             else:
                 paragraph_issues.append({"kind": "paragraph_structure", **item})
     warnings.extend(paragraph_repairs)
+    quote_warnings: list[dict[str, Any]] = []
+    for chapter in chapters:
+        for segment in chapter.get("segments") or []:
+            if segment.get("kind") != "text":
+                continue
+            source = (segment.get("source") or "").strip()
+            target = (segment.get("target") or "").strip()
+            if not source or not target:
+                continue
+            source_quotes = _quote_counts(source)
+            target_quotes = _quote_counts(target)
+            source_balanced = source_quotes[0] == source_quotes[1]
+            target_balanced = target_quotes[0] == target_quotes[1]
+            # Only warn when the target breaks a balanced source, or when both
+            # sides are balanced but the quote pair count changed. Source-side
+            # imbalances are author punctuation, not polish-induced drift.
+            if (source_balanced and not target_balanced) or (
+                source_balanced and target_balanced and source_quotes != target_quotes
+            ):
+                quote_warnings.append(
+                    {
+                        "kind": "quote_structure",
+                        "chapter": chapter.get("chapter"),
+                        "index": segment.get("index"),
+                        "source_quotes": source_quotes,
+                        "target_quotes": target_quotes,
+                    }
+                )
+    warnings.extend(quote_warnings)
     if paragraph_issues:
         errors.append(
             {
@@ -195,6 +238,7 @@ def verify_book(
         "ok": not errors,
         "errors": errors,
         "warnings": warnings,
+        "quote_warnings": quote_warnings,
         "coverage": coverage,
         "translation_coverage": translation,
         "alignment": {
@@ -208,6 +252,7 @@ def verify_book(
             "missing": len(missing),
             "paragraph_mismatches": len(paragraph_issues),
             "paragraph_repairs": len(paragraph_repairs),
+            "quote_structure_warnings": len(quote_warnings),
             "english_words": len(english),
             "variant_errors": len(alignment["errors"]),
             "canonical_missing": len(alignment["warnings"]),

@@ -3,9 +3,10 @@
 
 This is the edit-phase companion to ``readability_calibrate.py``. Detection is
 target-only; only flagged windows go to the source-aware edit phase. Proposed
-edits are applied only when they stay inside one segment target, preserve
-paragraph/quote structure, and pass a source-vs-target fidelity check. Chapter
-state is backed up under ``archive/readability-<timestamp>/source/chapters/``
+edits are applied only when they stay inside one segment target, preserve the
+hard paragraph/separator structure, and pass a source-vs-target fidelity check.
+Quote-boundary changes are accepted with a ``quote_boundary_changed`` warning.
+Chapter state is backed up under ``archive/readability-<timestamp>/source/chapters/``
 before the first write.
 
 Usage:
@@ -105,7 +106,8 @@ def build_edit_prompt(window: dict[str, Any], source: str, issues: list[dict[str
         "ISSUES 是读者通顺检测发现的问题。只修 ISSUES 指出的表达问题，做最小改动。",
         "保留事实、数字、专名、术语、说话人、否定、AU 设定和段落顺序。",
         "不要重译，不要新增原文没有的动作、感官或心理，不要把 AU 改回原著。",
-        "只改 TARGET WINDOW 里的句子；不要合并或拆分段落，不要改引号归属。",
+        "只改 TARGET WINDOW 里的句子；不要合并或拆分段落。尽量保持引号归属；"
+        "可规范标点或补原作者未闭合的引号，但不要把边界引号跨段移动。",
         "",
         "SOURCE:",
         source,
@@ -119,7 +121,7 @@ def build_edit_prompt(window: dict[str, Any], source: str, issues: list[dict[str
         "只输出 JSON，不要写其他内容：",
         '{"edits": [{"before": "TARGET 中逐字出现的片段", "after": "替换后的片段", "reason": "..."}]}',
         "before 必须是一个连续片段，必须逐字出现在 TARGET WINDOW 中且唯一；",
-        "不要跨段，不要改引号，不要改段落顺序。没有可改的地方时返回空数组。",
+        "不要跨段，不要改段落顺序；引号可规范标点，但不要跨段移动。没有可改的地方时返回空数组。",
     ]
     return "\n".join(lines)
 
@@ -297,6 +299,7 @@ def _apply_window_edits(
     before_targets: dict[int, str] = {}
     failures: list[str] = []
     changed_segments: list[dict[str, Any]] = []
+    quote_warnings: list[dict[str, Any]] = []
     for edit in edits:
         paragraph = _paragraph_for_edit(window, edit["before"])
         if paragraph is None:
@@ -328,6 +331,10 @@ def _apply_window_edits(
         if not _length_ok(original, edited):
             failures.append(f"length changed too much in segment {segment_index}")
             continue
+        if polish_batch._quote_structure_changed(original, edited, segment.get("source")):
+            quote_warnings.append(
+                {"segment_index": segment_index, "warning": "quote_boundary_changed"}
+            )
         before_targets.setdefault(segment_index, original)
         segment["target"] = edited
         changed_segments.append(segment)
@@ -341,12 +348,14 @@ def _apply_window_edits(
             "changed_segments": [],
             "failures": failures,
             "before_targets": {},
+            "quote_warnings": [],
         }
     return {
         "applied": bool(changed_segments),
         "changed_segments": changed_segments,
         "failures": [],
         "before_targets": before_targets,
+        "quote_warnings": quote_warnings,
     }
 
 
@@ -408,7 +417,7 @@ def run_chapter(
     detections: list[dict[str, Any]] = []
     edit_records: list[dict[str, Any]] = []
     fidelity_records: list[dict[str, Any]] = []
-    applied_count = reverted_count = 0
+    applied_count = reverted_count = quote_warning_count = 0
     progress_path = output_dir / "progress.jsonl"
 
     for window in windows:
@@ -496,6 +505,10 @@ def run_chapter(
         segment_state.save_chapter(chapter_path, chapter)
         applied_count += 1
         edit_records[-1]["applied"] = True
+        if applied.get("quote_warnings"):
+            quote_warning_count += len(applied["quote_warnings"])
+            edit_records[-1]["quote_warnings"] = applied["quote_warnings"]
+            print(f"window {window['id']}: quote boundary warning")
         print(f"window {window['id']}: applied")
         _append_jsonl(
             progress_path,
@@ -528,6 +541,7 @@ def run_chapter(
         f"- not fluent: {sum(1 for item in detections if item.get('verdict') == 'not_fluent')}",
         f"- windows applied: {applied_count}",
         f"- windows reverted by fidelity: {reverted_count}",
+        f"- quote-boundary warnings: {quote_warning_count}",
         f"- backup: {backup_dir if backed_up else 'none'}",
         "",
         "| window | detection | edits | applied | reverted |",
@@ -549,6 +563,7 @@ def run_chapter(
         "not_fluent": sum(1 for item in detections if item.get("verdict") == "not_fluent"),
         "applied": applied_count,
         "reverted": reverted_count,
+        "quote_warnings": quote_warning_count,
         "backup_dir": str(backup_dir) if backed_up else None,
     }
 

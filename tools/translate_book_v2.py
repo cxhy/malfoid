@@ -112,6 +112,7 @@ def translate_book(
     polish_rules = section_with_skill("polish", mode="轻改", work_dir=book_dir)
     translated = polished = 0
     failures: list[dict[str, Any]] = []
+    polish_warnings: list[dict[str, Any]] = []
     context = ""
     stopped = False
     started = time.time()
@@ -130,6 +131,7 @@ def translate_book(
         pending = _pending(chapter.get("segments") or [])
         by_index = {int(segment.get("index", 0)): segment for segment in chapter["segments"]}
         chapter_translated = chapter_polished = chapter_failures = 0
+        chapter_polish_warnings = 0
         if pending:
 
             def handle_batch(batch_results: list[dict[str, Any]]) -> None:
@@ -138,7 +140,8 @@ def translate_book(
                     polished, \
                     chapter_translated, \
                     chapter_polished, \
-                    chapter_failures
+                    chapter_failures, \
+                    chapter_polish_warnings
                 stats = batch_translate.apply_targets(chapter, batch_results)
                 translated += stats["applied"]
                 chapter_translated += stats["applied"]
@@ -185,6 +188,15 @@ def translate_book(
                             {"chapter": chapter.get("chapter"), **result}
                             for result in polish_errors
                         )
+                        warned = [
+                            result
+                            for result in polished_results
+                            if result.get("structure_warnings")
+                        ]
+                        chapter_polish_warnings += len(warned)
+                        polish_warnings.extend(
+                            {"chapter": chapter.get("chapter"), **result} for result in warned
+                        )
                 segment_state.save_chapter(path, chapter)
                 if max_seconds is not None and time.time() - started >= max_seconds:
                     raise TimeBudgetExceeded()
@@ -213,6 +225,7 @@ def translate_book(
                 "translated": chapter_translated,
                 "polished": chapter_polished,
                 "failures": chapter_failures,
+                "polish_quote_warnings": chapter_polish_warnings,
                 "elapsed": round(time.time() - chapter_started, 2),
             },
         )
@@ -224,6 +237,7 @@ def translate_book(
         "translated": translated,
         "polished": polished,
         "failures": failures,
+        "polish_warnings": polish_warnings,
         "polish": polish,
         "stopped": stopped,
         "elapsed": round(time.time() - started, 1),

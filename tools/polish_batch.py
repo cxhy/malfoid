@@ -37,8 +37,10 @@ def _protocol_preamble(count: int) -> list[str]:
         "Do not add commentary, explanations, extra items or empty strings.",
         "Each target must remain one segment: do not merge or split segments, "
         "keep exactly the same number of blank-line paragraph breaks as the "
-        "original TARGET, do not add or remove --- separators, and do not move "
-        "quotation marks across segment boundaries.",
+        "original TARGET, and do not add or remove --- separators. Keep each "
+        "segment's quotation marks inside that segment; you may normalize "
+        "punctuation or repair an unbalanced quote, but do not move a boundary "
+        "quote across segments.",
         "",
     ]
 
@@ -61,14 +63,14 @@ def _quote_signature(text: str) -> tuple[int, int, bool, bool]:
 
 
 def _preserves_quote_boundaries(original: str, polished: str, source: str | None = None) -> bool:
-    """Keep the original quote layout, including segments split mid-dialogue.
+    """Report whether a quote-boundary signature matches the original layout.
 
     A segment can begin with the closing quote of the previous segment or end
     with an opening quote whose closing mark lives in the next segment, so the
-    original itself may be unbalanced. Accept a polished signature that matches
-    either the original target or the source: the latter lets polish repair a
-    target that dropped a closing quote the source has, while still rejecting a
-    mid-dialogue segment whose new closing quote the source does not have.
+    original itself may be unbalanced. The signature may match either the
+    original target or the source: the latter lets polish repair a target that
+    dropped a closing quote the source has. This helper now feeds the advisory
+    ``quote_boundary_changed`` warning rather than a rejection.
     """
     signature = _quote_signature(polished)
     if signature == _quote_signature(original):
@@ -87,11 +89,24 @@ def _preserves_separators(original: str, polished: str) -> bool:
     return original.count("---") == polished.count("---")
 
 
+def _quote_structure_changed(original: str, polished: str, source: str | None = None) -> bool:
+    """Report a quote-boundary edit as a warning, not a rejection.
+
+    Polish may repair punctuation or an author's unbalanced quote inside a segment.
+    Paragraph breaks and separators stay hard constraints; quote layout is advisory
+    because the review and delivery checks can inspect the final text.
+    """
+    return not _preserves_quote_boundaries(original, polished, source)
+
+
 def _preserves_structure(original: str, polished: str, source: str | None = None) -> bool:
-    return (
-        _preserves_paragraph_breaks(original, polished)
-        and _preserves_quote_boundaries(original, polished, source)
-        and _preserves_separators(original, polished)
+    """Check the hard segment structure: paragraph breaks and separators.
+
+    Quote boundaries are reported separately through :func:`_quote_structure_changed`.
+    ``source`` is kept in the signature for callers that used the old combined check.
+    """
+    return _preserves_paragraph_breaks(original, polished) and _preserves_separators(
+        original, polished
     )
 
 
@@ -219,6 +234,7 @@ def _result(
     error: str | None,
     attempts: int,
     stage: str,
+    structure_warnings: list[str] | None = None,
 ) -> dict[str, Any]:
     return {
         "index": segment.get("index"),
@@ -228,6 +244,7 @@ def _result(
         "error": error,
         "attempts": attempts,
         "stage": stage,
+        "structure_warnings": structure_warnings or [],
     }
 
 
@@ -260,6 +277,11 @@ def _fallback(
                 segment.get("target") or "", targets[0], segment.get("source")
             ):
                 raise ValueError("polished target changed segment structure")
+            warnings = []
+            if _quote_structure_changed(
+                segment.get("target") or "", targets[0], segment.get("source")
+            ):
+                warnings.append("quote_boundary_changed")
         except Exception as exc:
             result = _result(
                 segment,
@@ -275,6 +297,7 @@ def _fallback(
                 error=None,
                 attempts=1,
                 stage="fallback",
+                structure_warnings=warnings,
             )
         results.append(result)
         if on_result is not None:
@@ -372,8 +395,20 @@ def polish_batch(
                 )
                 continue
             for segment, target in normalized:
+                warnings = []
+                if _quote_structure_changed(
+                    segment.get("target") or "", target, segment.get("source")
+                ):
+                    warnings.append("quote_boundary_changed")
                 batch_results.append(
-                    _result(segment, target=target, error=None, attempts=attempts, stage="batch")
+                    _result(
+                        segment,
+                        target=target,
+                        error=None,
+                        attempts=attempts,
+                        stage="batch",
+                        structure_warnings=warnings,
+                    )
                 )
             break
         else:

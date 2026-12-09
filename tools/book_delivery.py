@@ -778,6 +778,9 @@ def main(argv: list[str] | None = None) -> None:
         warnings = counts.get("translation_coverage_warnings", 0)
         if warnings:
             print(f"translation coverage warnings: {warnings}")
+        quote_warnings = counts.get("quote_structure_warnings", 0)
+        if quote_warnings:
+            print(f"quote structure warnings: {quote_warnings}")
 
 
 if __name__ == "__main__":
