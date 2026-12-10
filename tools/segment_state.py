@@ -287,6 +287,13 @@ def parse_source(
 ) -> list[dict]:
     """Parse plain text or Markdown into chapters of segments."""
     lines = text.splitlines()
+    first = next((i for i, line in enumerate(lines) if line.strip()), None)
+    if first is not None and lines[first].strip() == "---":
+        closing = next((i for i in range(first + 1, len(lines)) if lines[i].strip() == "---"), None)
+        if closing is not None:
+            lines = lines[closing + 1 :]
+    while lines and not lines[0].strip():
+        lines = lines[1:]
     chapters: list[dict] = []
     current: dict | None = None
     para: list[str] = []

@@ -310,7 +310,7 @@ def main() -> None:
     if not args.html.is_file():
         sys.exit(f"Not found: {args.html}")
     work_dir = book_lock.run_path(
-        args.root,
+        args.root / ".convert.lock",
         "convert",
         lambda: convert(args.html, args.root, args.force),
         wait=args.lock_wait,

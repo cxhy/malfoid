@@ -371,7 +371,7 @@ def main() -> None:
     book_lock.add_lock_wait_argument(parser)
     args = parser.parse_args()
     book_lock.run_path(
-        args.output,
+        args.output / ".convert.lock",
         "convert",
         lambda: convert(
             args.epub,

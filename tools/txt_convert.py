@@ -168,7 +168,7 @@ def main() -> None:
     if not args.input.exists():
         sys.exit(f"Not found: {args.input}")
     work_dir = book_lock.run_path(
-        args.root,
+        args.root / ".convert.lock",
         "convert",
         lambda: convert(
             args.input,

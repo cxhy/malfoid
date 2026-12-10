@@ -270,7 +270,7 @@ def main() -> None:
     if not args.pdf.is_file():
         sys.exit(f"Not found: {args.pdf}")
     work_dir = book_lock.run_path(
-        args.root,
+        args.root / ".convert.lock",
         "convert",
         lambda: convert(args.pdf, args.root, args.meta_from, args.work_id, args.force),
         wait=args.lock_wait,

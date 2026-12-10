@@ -172,7 +172,7 @@ def main() -> None:
         sys.exit(f"Not found: {args.input}")
     out_dir = args.out or (args.input.parent / "normalized")
     manifest = book_lock.run_path(
-        out_dir,
+        out_dir / ".convert.lock",
         "convert",
         lambda: convert(args.input, out_dir, args.force),
         wait=args.lock_wait,
