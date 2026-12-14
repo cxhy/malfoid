@@ -18,6 +18,7 @@
 | The Boy Who Loved the Girl Who Lived | 95603006 | 10 | 待开始 | — |
 | Love at Second Sight - Book One | love-at-second-sight-book-01 | 7 | ✅ | ✅ |
 | Love at Second Sight - Book Two | love-at-second-sight-book-02 | 9（源未完结） | 第 8–16 章 ✅ | 第 8–16 章 ✅ |
+| The Serpent, the Lion, the Badger and the Eagle - Book One | serpent-lion-badger-eagle-96710821-book-01 | 7 | 待开始（等作者更新） | — |
 | How I Met Your Mother | 75008066 | — | 待开始 | — |
 | Harry Potter and the Sorcerer's Tsundere Book 1 | hp-tsundere-1667660966-book-01 | 11 | ✅ | ✅ |
 | Harry Potter and the Sorcerer's Tsundere Book 2 | hp-tsundere-1667660966-book-02 | 15 | ✅ | ✅ |
@@ -25,11 +26,13 @@
 | Harry Potter and the Sorcerer's Tsundere Book 4 | hp-tsundere-1667660966-book-04 | 33 | ✅ | ✅ |
 | Harry Potter and the Sorcerer's Tsundere Book 5 | hp-tsundere-1667660966-book-05 | 31（Ch 0.5–28） | 暂停（源未完结） | — |
 | Harry Potter and His First Year of Marriage | hp-first-year-of-marriage-book-01 | 5 | ✅ | ✅ |
+| Harry Potter and His Wedding Day | hp-wedding-book-01 | 8 | ✅ | ✅ |
 | Shattered Hearts | charles-olson-shattered-hearts-book-01 | 4 | ✅ | ✅ |
 | Worst Enemy - First Year | sb-1343487-book-01 | 1 | ✅ | ✅ |
 | Worst Enemy - Second Year | sb-1343487-book-02 | 2 | ✅ | ✅ |
-| Worst Enemy - Third Year | sb-1343487-book-03 | 5 | ✅ | ✅ |
-| Worst Enemy - Fourth Year | sb-1343487-book-04 | 11 | ✅ | ✅ |
+| Worst Enemy - Third Year | sb-1343487-book-03 | 5 | ✅（12 段待补） | ✅ |
+| Worst Enemy - Fourth Year | sb-1343487-book-04 | 11 | ✅（19 段待补） | ✅ |
+| Worst Enemy - Fifth Year | sb-1343487-book-05 | 10（源未完结） | 已接入，未译 | — |
 | The Malfoid Saga - Book One | wattpad-418446650 | 13 | ✅ | ✅ |
 | The Malfoid Saga - Book Two | wattpad-418450201 | 19 | ✅ | ✅ |
 | The Malfoid Saga - Book Three | wattpad-418454516 | 22 + 插曲 | 待完结 | — |
@@ -52,7 +55,7 @@
 
 - Book 4 重翻评估（2026-12-04）：整书审查 132 块、508 条问题、122 块 FAIL；按问题密度抽样重翻 Ch18、Ch31（528、484 段），与旧文平均相似度 0.826，82.6% 重叠段相似度 ≥0.7。新译审查 115 条（3 high、50 medium、62 low），但出现术语回退：Age Ring 旧译“年龄线”新译“金色时代戒指”，dementor's kiss 旧译“摄魂怪的吻”新译“摄魂怪之吻”。结论：暂不整本重翻，优先定向修复；旧 Ch18/31 已恢复，对比报告在 `book-04/work_temp/compare/`。新增翻译前 AI 术语对齐：`glossary_align_ai.py` 用 low effort 模型把覆盖缺口判定为 alias/新词/忽略/未决，确定性校验后写入系列主表并同步书副本；系列书有未决或剩余缺口时 `translate_book_v2.py` 拒绝开始翻译。全局表不自动修改。
 - 翻译/润色默认改为 `low`；预扫描和审查保持 `none`；修复用 `low`。
-- Worst Enemy：Book 1–4 已翻译、润色、审查、修复并交付；book-05 五年级未接入，等作者更新完再整。审查修复：book-01 修 2 段，book-02 修 4 段并手工校正 Serpensortia/Finch-Fletchley，book-03 修 14 段并手工还原两个破折号占位段，book-04 修 17 段、1 段失败手工补修；四本 verify 全通过。
+- Worst Enemy：Book 1–4 已翻译、润色、审查、修复并交付；审查修复：book-01 修 2 段，book-02 修 4 段并手工校正 Serpensortia/Finch-Fletchley，book-03 修 14 段并手工还原两个破折号占位段，book-04 修 17 段、1 段失败手工补修；四本 verify 全通过。2026-12-11 检查源站：五年级已更新到 10 章（Fifth Year I–X，2026-10-30 至 2026-12-10），已重新抓取 29 个 threadmark 并接入 book-05（10 章、1,234 段、`source_complete: false`），尚未预扫描和翻译。同一轮抓取发现作者修订了 Book 1–4 的部分段落；修改前的书状态和交付文件已归档到各书 `archive/source-update-2026-12-11T04:20:05+00:00/`，随后按新源文重接 Book 1–4。未变段按 `source_hash` 保留译文，改动段待译：book-01 65/65、book-02 217/217、book-03 491/503（12 段待译）、book-04 1059/1078（19 段待译）。本轮未翻译、未润色、未重新交付。抓取与改动明细见 `downloads/worst-enemy/docs/update-2026-12-11.md`。
 - The girl who loved the boy who lived：线上已更新到 30 章，待源站可正常下载后补第 16–30 章。
 - AO3 `/works/*` 页面曾返回 Cloudflare 525；抓取脚本待恢复后验证。
 - The Malfoid Saga：系列根 `works/nwbrojaneway-malfoid-saga`；Book One、Book Two 已翻译、润色、审查、修复并交付（Markdown + HTML + 分卷 Part）。Book Three 已接入源（截至 2026-11-13：22 章 + 插曲 `Ch 20.5`），按约定等完结再预扫描和翻译。2026-12-02 清除 Book Two ch11 段 19 的 `[19]` 标记并重交付：修改前章节状态和旧交付文件备份在 `archive/marker-fix-20261202T145910Z/`；因该系列术语表长期存在 105 条覆盖缺口（如 Vernon、Myrtle、Petunia、Peeves、Norris、Ernie 等），本次用 `--allow-coverage-gaps` 仅为解除标记修复的交付门禁，覆盖缺口仍在，不代表覆盖审计通过。
@@ -67,3 +70,5 @@
 - Book 5 Part 1 审查 high 问题修复（2026-12-09）：按审查 high 项修 Ch 1:277 的“木兰新月街”→“木兰新月路”、Ch 2:287 的 Vernon 误称 disfigures→“那些丑八怪”、Ch 4:193 的 “Which is?”→“那是什么？”，并把 Ch 4:187 的“封面上的照片会动”改为“封面上有会动的照片”；Ch 4:181 的“神秘人回来了”已包含 back，保留不改。系列术语表给 Magnolia Crescent 加 `forbidden_targets: 木兰新月街`，并新增 `disfigures → 丑八怪`；交付同步 5 本书副本。重新交付 Part 1 后 `verify_book` 仍 0 error、0 术语变体；同范围复审 high 从 5 条降到 2 条，剩余 2 条都是“译文正确、确认统一”的提示。当前审查的 terminology 候选只用于证据核对和修复提示，不会自动写术语表；术语表更新仍走 `glossary_align_ai.py`（译前）或人工/`sync_glossary.py`（交付前）。
 - 审查术语回写术语表流程（2026-12-09）：新增 `tools/glossary_from_review.py`，读取审查报告里的 confirmed `terminology` 问题，分批让 low effort 模型判 `alias/new/variant/ignore/unresolved`，确定性校验后写系列主表并同步全部书副本；未决默认拒绝写入，`--allow-unresolved` 只写已确认部分。用它处理 Book 5 Part 1 当前报告：49 条 terminology 问题、0 未决，新增 Emlia Burke、Mirror Cellar、underage magic、Ansla Hawks、Stealth and Tracking、jaws of black salt、Dementor 等 7 条系列术语，补入 Diddy/Dudley/Voldemort 的别名（如 Dudders、Duddikins、Moldywort），同步 5 本书副本。更新后 `align_glossary.py --strict-coverage` 0 error、0 variant；`verify_book` 仍 0 error，canonical_missing 从 220 升到 233，原因是新术语的 canonical 尚未出现在既有译文里，属非阻塞提示。补了 variant/new/unresolved 三组测试。
 - 目标切换与源文更新（2026-12-10）：旧版 `The Serpent, The Lion and The Otter`（AO3 83520881）标记为 archived，移到 `works/_archive/serpent-lion-otter-83520881`；翻译目标改为 reboot 系列 `serpent-lion-badger-eagle-96710821`，接入 AO3 work 96710821 的 Book One（7 章，3,925 段，`source_complete: true`）。同时重新抓取 Tsundere Book 5 的 Wattpad 源文，新增 Ch 29、29.5、30、31，接入后 35 章、7,536 段；作者尚未上传完第五本，`source_complete` 保持 `false`。已译仍为 Ch 0.5–5。
+- The Serpent, the Lion, the Badger and the Eagle 源站复核（2026-12-14）：AO3 work 96710821 仍是 7/7 章、已完成，最后更新 2026-11-26；重新下载的官方 HTML 与快照 `20261210T063443Z` 的 `raw/reboot.html` sha256 相同（`f74d3351…22a1cd`，443,720 字节），源文没有变化。作者主页只列出两个作品：这个 reboot 和标题改为 “Abandoned for now: Sorry” 的旧作 83520881；系列 `series/6856701` 只有 Part 1，没有 Book Two 或其他新 part。AO3 显示的 69,745 words 与 `meta.json` 的 71,508 words 差异来自词数统计口径，不是内容更新。项目继续等待作者更新：Book One 未预扫描、未翻译，`translation/` 为空，`series.json` 状态保持 `in-progress`，Book 1 保持 `pending`。
+- Harry Potter and His Wedding Day（2026-12-14）：`downloads/Harry-Potter-and-His-Wedding/ch1`–`ch8` 为纯文本源，先整理成带 `# Chapter N` 标题的派生 Markdown（去掉重复的导出标题行），接入 `works/hp-wedding` 的 Book 1（8 章、46,458 words、`source_complete: true`，作者记作 Unknown）。系列术语表补入 Dracaena → 德拉科妮娅（别名 Dracaena Malfoy / Dracaena Potter），预扫描完成。按章翻译 + 润色 2,464/2,464 个正文段，0 失败。8 章分别审查，确认 79 条问题、1 条未决（Snargaluff 译“斯纳格勒夫”，术语表未收录，暂按原译保留）；按审查修复 20 个目标（18 applied、2 unchanged），另手工改 16 段（花环/花圈统一、补“麦格教授”敬称、修正指代和时态等）。流畅度检查 7 段 applied、3 段 reverted。按章交付 `translation/Harry Potter and His Wedding Day - Ch 01.md`–`Ch 08.md` + 对应 `.html`；全书 `verify_book --strict-coverage` 0 error、0 英文残留、0 术语变体、0 覆盖缺口，144 条非阻塞 warning（6 条 canonical_missing、120 条 translation coverage、11 条 quote_structure）。交付时为解除 Ch 4 的覆盖门禁，系列表 `coverage_ignore` 补入 Thank。

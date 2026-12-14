@@ -171,6 +171,12 @@ are left alone, so rerunning the same command resumes where the previous run sto
 `--chapters` limits the run to selected chapters; `--max-seconds` stops gracefully
 between saved batches and returns `stopped=true`.
 
+For an unfinished long book, translate and polish chapters independently first. When
+the translated chapters are enough to form one Part, review and fix that Part's chapter
+set, then deliver it with `--parts`. Repeat for the next batch of chapters; do not run
+a Part-scoped review until the Part's chapter set is complete. A short book, or a book
+that needs chapter-by-chapter delivery, uses `--chapters` instead.
+
 Prompt content for a translation batch:
 
 - active profile translation rules;
@@ -405,9 +411,10 @@ Outputs under `work_temp/readability/pass/ch-NN/`:
 | `progress.jsonl` | per-window progress |
 | `summary.md` | applied / reverted / not-fluent counts |
 
-Recommended order: calibrate → edit pass (`--apply`) → `verify_book.py` → delivery.
-The readability pass is not a delivery gate and does not run automatically for the
-whole book; it is a targeted pre-delivery polish for Chinese fluency.
+Required order before delivery: calibrate → edit pass (`--apply`) → `verify_book.py` →
+delivery. The readability pass is a mandatory pre-delivery step for Chinese fluency,
+not an optional polish; it does not run automatically, so run it explicitly for the
+delivery scope.
 
 ## 8. Verify and deliver
 
@@ -576,8 +583,10 @@ downloads/<series-id>/
    would drop an existing chapter is refused unless `--allow-renumber` is given.
 3. Unchanged segments carry targets forward by `source_hash`; changed chapters and
    stale chapter files are archived under `archive/<timestamp>/`.
-4. Translate, review, fix and deliver only the added or changed chapters with
-   `--chapters`. Keep `source_complete: false` until the author finishes the book.
+4. Translate and polish only the added or changed chapters. When enough translated
+   chapters form one Part, review and fix that Part's chapter set and deliver it with
+   `--parts`; a short book or chapter-by-chapter delivery uses `--chapters`. Keep
+   `source_complete: false` until the author finishes the book.
 5. Run `book_progress.py` to derive `work_temp/progress.json`; do not maintain a
    second hand-written progress table.
 

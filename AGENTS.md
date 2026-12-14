@@ -19,6 +19,7 @@ works/<series-id>-<slug>/          # 一个系列一个根目录
     └── translation/
         ├── <Title>.md / .html     # 完整 Markdown + 单份 HTML
         └── <Title> - Part N.md    # 按章均匀切分（超过 90,000 字符时；per-chapter 模式写 Ch NN）
+                                   # 未完结长书用 --parts 按 Part 增量交付
         └── review/                # 结构化审查报告 + 汇总
 ```
 
@@ -111,7 +112,7 @@ works/<series-id>-<slug>/          # 一个系列一个根目录
 .venv/bin/python tools/repolish_book_v2.py works/<series>/books/book-01 --effort low
 .venv/bin/python tools/repolish_book_v2.py works/<series>/books/book-01 --chapters 1 --dry-run
 
-# 3c. 中文流畅度检查（交付前可选；先只读标定，再用 --apply 写回）
+# 3c. 中文流畅度检查（交付前必须做；先只读标定，再用 --apply 写回）
 # 标定：只读，不碰章节状态；先看已知别扭段落 + 对照窗口
 .venv/bin/python tools/readability_calibrate.py works/<series>/books/book-01 \
   --chapters 1 --known-phrase "<已知别扭句子>" --controls 7 --effort medium
@@ -140,7 +141,10 @@ works/<series-id>-<slug>/          # 一个系列一个根目录
 # 6. 交付 Markdown + HTML（先自动回并术语到系列主表并同步全系列；默认先跑 verify_book，失败不交付；章标题按章号/范围确定性生成）
 .venv/bin/python tools/book_delivery.py works/<series>/books/book-01 \
   --title "<book-title>" --author "<author>"
-# 按章交付：每章单独写 <title> - Ch NN.md/.html，不写未完成的全书文件
+# 未完结长书按 Part 增量交付：只渲染已完整翻译的章节，按章边界切 Part，不写未完成的全书文件
+.venv/bin/python tools/book_delivery.py works/<series>/books/book-02 --parts \
+  --title "<book-title>" --author "<author>"
+# 按章交付（短书或逐章推进）：每章单独写 <title> - Ch NN.md/.html
 .venv/bin/python tools/book_delivery.py works/<series>/books/book-02 --chapters 8 \
   --title "<book-title>" --author "<author>"
 # 章节级检查（也可用 --chapters 只查选定章）
@@ -170,11 +174,13 @@ Pandoc 在项目 venv 里；`build_html.py` 需要 PATH 中包含 pypandoc 自�
 ## 交付规则
 
 - 一本书一个 work；单学年/单卷作品交付完整 `translation/<作品原名>.md` + 单份 `.html`；超过 90,000 字符时再交付按章均匀切分的 `Part N.md`，`split_mode: per-chapter` 的书改按章交付 `Ch NN.md` + `.html`。
-- 源文未完结或需要逐章推进时，用 `--chapters` 按章翻译、审查、修复和交付：每章写 `<title> - Ch NN.md` + `.html`，不生成未完成的全书文件；书目录仍按 `books/book-NN` 管理。
+- **未完结长书按 Part 闭环**：源文尚未完结且篇幅较长的书，按章号顺序逐章独立翻译 + 润色并落盘；累计到足够拼接成一个 Part 时，针对该 Part 的章号集合做审查和按审查修复，然后交付该 Part（`--parts`，写 `<title> - Part N.md` + `.html`）；再进入下一批章节。全部章节交付完成后再做整本合并。不提前生成未完成的全书文件，也不跨 Part 跳过审查。
+- **短书或按章推进**：整体篇幅较短，或需要逐章交付时，用 `--chapters` 按章翻译、审查、修复和交付：每章写 `<title> - Ch NN.md` + `.html`，不生成未完成的全书文件；书目录仍按 `books/book-NN` 管理。
 - 分卷只按章边界切；单章本身超过上限直接报错，不切章内。完整 Markdown 保留为母版，不计入分卷上限。
 - 跨学年作品按书拆成多个 work，每本书单独交付，不再用 v1 的分卷脚本。
 - 最终 HTML 必须走 `tools/build_html.py` 套 `template.html`，不能裸 Pandoc。
 - 交付前自动跑 `tools/verify_book.py`：完整性、段落结构与源文一致、禁用称谓、英文残留、术语变体、章标题、译文覆盖率；有 error 就拒绝交付，`--skip-verify` 仅供排障。译文覆盖率默认出 warning（目标过短、句子密度骤降、疑似漏掉场景尾段），`--strict-translation-coverage` 可将其升级为 error。
+- 交付前必须跑中文流畅度检查：审查和修复之后，用 `readability_calibrate.py` 只读标定，再用 `readability_pass.py --apply` 写回通过校验的编辑；它是交付流程的必做环节，不是可选步骤。
 - `translation/` 顶层只放最终文件；中间产物放 `translation/review/`、`work_temp/prescan/` 等。
 
 ## 开发进度
