@@ -498,3 +498,22 @@ def test_write_part_delivery_writes_one_part_under_limit(tmp_path: Path) -> None
     assert "# 第一章" in text
     assert "# 第二章" in text
     assert "Source three." not in text
+
+
+def test_write_part_delivery_keeps_parts_before_the_anchor(tmp_path: Path) -> None:
+    book = _write_partial_book(tmp_path)
+    meta_path = book / "meta.json"
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    meta["part_anchor"] = {"index": 2, "chapter": 2}
+    meta_path.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+    delivered = book / "translation" / "Book One - Part 1.md"
+    delivered.parent.mkdir(parents=True, exist_ok=True)
+    delivered.write_text("# 第一章\n\n已交付的旧 Part 1\n", encoding="utf-8")
+
+    result = book_delivery.write_part_delivery(book, split_chars=40)
+
+    assert delivered.read_text(encoding="utf-8") == "# 第一章\n\n已交付的旧 Part 1\n"
+    assert [item.part for item in result.parts] == [2]
+    text = result.parts[0].markdown.read_text(encoding="utf-8")
+    assert "# 第二章" in text
+    assert "# 第一章" not in text

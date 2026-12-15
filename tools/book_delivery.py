@@ -308,6 +308,38 @@ def _meta_split_mode(book_dir: Path) -> str:
     return _resolve_split_mode(mode if isinstance(mode, str) else None)
 
 
+def _part_anchor(book_dir: Path) -> tuple[int, float] | None:
+    """Read a fixed Part anchor from ``meta.json``, if one is recorded.
+
+    ``part_anchor`` marks the first Part that the incremental delivery is
+    allowed to rewrite: ``index`` is its Part number and ``chapter`` is the
+    first chapter it may include. Parts below ``index`` are already delivered
+    and stay untouched, so their chapter sets never move.
+    """
+    anchor = _read_meta(book_dir).get("part_anchor")
+    if not isinstance(anchor, dict):
+        return None
+    index = anchor.get("index")
+    chapter = anchor.get("chapter")
+    if isinstance(index, int) and index > 0 and isinstance(chapter, (int, float)):
+        return index, float(chapter)
+    return None
+
+
+def _stale_part_files(output_dir: Path, name: str, keep_before: int) -> list[Path]:
+    """Return Part files at or above ``keep_before``; earlier Parts are kept."""
+    stale: list[Path] = []
+    for pattern in (f"{name} - Part *.md", f"{name} - Part *.html"):
+        for path in output_dir.glob(pattern):
+            try:
+                index = int(path.stem.rsplit("Part ", 1)[1])
+            except (IndexError, ValueError):
+                continue
+            if index >= keep_before:
+                stale.append(path)
+    return stale
+
+
 def write_chapter_delivery(
     book_dir: Path,
     *,
@@ -519,12 +551,20 @@ def write_part_delivery(
     ``<title> - Part N.md`` plus matching HTML for the chapters that are fully
     translated, and never writes the full-book Markdown or HTML, so a partial
     book cannot look finished. Part packing follows the same chapter-boundary
-    rules as full delivery.
+    rules as full delivery. If ``meta.json`` records ``part_anchor``, packing
+    starts at that chapter and Part number; earlier Parts are left untouched.
     """
     book = Path(book_dir)
     numbers = fully_translated_chapters(book)
     if not numbers:
         raise ValueError("book has no fully translated chapters")
+    anchor = _part_anchor(book)
+    start_index = 1
+    if anchor is not None:
+        start_index, start_chapter = anchor
+        numbers = [number for number in numbers if float(number) >= start_chapter]
+        if not numbers:
+            raise ValueError("no fully translated chapters at or after the Part anchor")
     glossary_merge = None
     if merge_glossary:
         glossary_merge = _merge_glossary(book)
@@ -566,12 +606,10 @@ def write_part_delivery(
     output_dir = book / "translation"
     output_dir.mkdir(parents=True, exist_ok=True)
     name = safe_title(resolved_title)
-    for stale in output_dir.glob(f"{name} - Part *.md"):
-        stale.unlink()
-    for stale in output_dir.glob(f"{name} - Part *.html"):
+    for stale in _stale_part_files(output_dir, name, start_index):
         stale.unlink()
     deliveries: list[PartDelivery] = []
-    for index, text in enumerate(texts, start=1):
+    for index, text in enumerate(texts, start=start_index):
         markdown_path = output_dir / f"{name} - Part {index}.md"
         html_path = output_dir / f"{name} - Part {index}.html"
         markdown_path.write_text(text, encoding="utf-8")
