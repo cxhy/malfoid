@@ -214,66 +214,42 @@ def _chapter_blocks(markdown: str) -> list[str]:
     return blocks or [markdown]
 
 
-def _minimum_parts(sizes: list[int], limit: int) -> int:
-    parts = 1
-    current = 0
-    for size in sizes:
-        if current and current + size > limit:
-            parts += 1
-            current = size
-        else:
-            current += size
-    return parts
+def _greedy_partition(sizes: list[int], limit: int) -> list[tuple[int, int]]:
+    """Pack consecutive chapters into each Part until the limit is reached.
 
-
-def _balanced_partition(sizes: list[int], limit: int) -> list[tuple[int, int]]:
-    """Split chapter sizes into the fewest parts, balanced by squared deviation."""
+    Parts are filled in chapter order: a Part keeps taking the next chapter
+    until adding it would exceed ``limit``, then a new Part starts. Boundaries
+    depend only on the chapters before them, so adding later chapters never
+    moves an earlier Part's boundary and every Part keeps its stable maximum
+    size.
+    """
     if any(size > limit for size in sizes):
         raise ValueError("a chapter block exceeds the Markdown part limit")
-    total = sum(sizes)
-    if total <= limit:
+    if sum(sizes) <= limit:
         return []
-    parts = _minimum_parts(sizes, limit)
-    target = total / parts
-    count = len(sizes)
-    prefix = [0]
-    for size in sizes:
-        prefix.append(prefix[-1] + size)
-    infinity = float("inf")
-    cost = [[infinity] * (count + 1) for _ in range(parts + 1)]
-    previous = [[-1] * (count + 1) for _ in range(parts + 1)]
-    cost[0][0] = 0.0
-    for part in range(1, parts + 1):
-        for end in range(1, count + 1):
-            for start in range(part - 1, end):
-                block_size = prefix[end] - prefix[start]
-                if block_size > limit or cost[part - 1][start] == infinity:
-                    continue
-                candidate = cost[part - 1][start] + (block_size - target) ** 2
-                if candidate < cost[part][end]:
-                    cost[part][end] = candidate
-                    previous[part][end] = start
-    if cost[parts][count] == infinity:
-        raise ValueError("cannot partition Markdown into parts under the limit")
-    boundaries = [count]
-    end = count
-    for part in range(parts, 0, -1):
-        start = previous[part][end]
-        if start < 0:
-            raise ValueError("cannot reconstruct Markdown part boundaries")
-        boundaries.append(start)
-        end = start
-    boundaries.reverse()
-    return list(zip(boundaries[:-1], boundaries[1:]))
+    ranges: list[tuple[int, int]] = []
+    start = 0
+    current = 0
+    for index, size in enumerate(sizes):
+        # Blocks are joined with a blank line, so count that separator too.
+        addition = size + (2 if index > start else 0)
+        if current and current + addition > limit:
+            ranges.append((start, index))
+            start = index
+            current = size
+        else:
+            current += addition
+    ranges.append((start, len(sizes)))
+    return ranges
 
 
 def split_markdown(markdown: str, limit: int) -> list[str]:
-    """Split Markdown at chapter boundaries into balanced parts under ``limit``."""
+    """Split Markdown at chapter boundaries, filling each Part up to ``limit``."""
     if limit <= 0:
         raise ValueError("Markdown part limit must be positive")
     blocks = _chapter_blocks(markdown)
     sizes = [len(block) for block in blocks]
-    ranges = _balanced_partition(sizes, limit)
+    ranges = _greedy_partition(sizes, limit)
     return [
         "\n\n".join(block.strip("\n") for block in blocks[start:end]).rstrip() + "\n"
         for start, end in ranges
@@ -284,8 +260,8 @@ def split_markdown_per_chapter(markdown: str, limit: int) -> list[str]:
     """Write one Part per chapter block, keeping each chapter intact.
 
     This is a book-specific delivery mode: when the Markdown exceeds ``limit``,
-    every chapter becomes its own Part instead of packing chapters into the
-    fewest balanced Parts. A chapter larger than the limit is still an error.
+    every chapter becomes its own Part instead of packing several chapters into
+    each Part. A chapter larger than the limit is still an error.
     """
     if limit <= 0:
         raise ValueError("Markdown part limit must be positive")
@@ -316,15 +292,20 @@ def _chapter_numbers_for_split(book_dir: Path) -> list[int | float]:
     return numbers
 
 
-SPLIT_MODES = ("balanced", "per-chapter")
+SPLIT_MODES = ("greedy", "per-chapter")
+SPLIT_MODE_ALIASES = {"balanced": "greedy"}
+
+
+def _resolve_split_mode(mode: str | None) -> str:
+    if mode is None:
+        return "greedy"
+    return SPLIT_MODE_ALIASES.get(mode, mode)
 
 
 def _meta_split_mode(book_dir: Path) -> str:
-    """Read a per-book split mode from ``meta.json``; default to balanced."""
+    """Read a per-book split mode from ``meta.json``; default to greedy packing."""
     mode = _read_meta(book_dir).get("split_mode")
-    if isinstance(mode, str) and mode in SPLIT_MODES:
-        return mode
-    return "balanced"
+    return _resolve_split_mode(mode if isinstance(mode, str) else None)
 
 
 def write_chapter_delivery(
@@ -410,7 +391,8 @@ def write_delivery(
     The full Markdown and single HTML are always kept. When ``split_chars`` is
     given and the Markdown exceeds it, chapter-boundary parts are written as
     ``<title> - Part N.md``. ``split_mode`` selects the packing policy:
-    ``balanced`` (the default) packs chapters into the fewest parts, while
+    ``greedy`` (the default) fills each Part with consecutive chapters up to the
+    limit without averaging the total length, while
     ``per-chapter`` writes one ``<title> - Ch NN`` file per chapter instead of
     Part files, so readers confirm a chapter by its own number. A book can
     override the default with ``"split_mode": "per-chapter"`` in ``meta.json``.
@@ -418,7 +400,7 @@ def write_delivery(
     a chapter.
     """
     book = Path(book_dir)
-    resolved_mode = split_mode or _meta_split_mode(book)
+    resolved_mode = _resolve_split_mode(split_mode) if split_mode else _meta_split_mode(book)
     if resolved_mode not in SPLIT_MODES:
         raise ValueError(f"unknown split mode: {resolved_mode}")
     glossary_merge = None
@@ -570,7 +552,7 @@ def write_part_delivery(
 
     if split_chars is None or split_chars <= 0:
         raise ValueError("Part delivery requires a positive part limit")
-    resolved_mode = split_mode or _meta_split_mode(book)
+    resolved_mode = _resolve_split_mode(split_mode) if split_mode else _meta_split_mode(book)
     if resolved_mode not in SPLIT_MODES:
         raise ValueError(f"unknown split mode: {resolved_mode}")
     markdown = segment_state.render_book(book, translated=True, chapters=numbers)
@@ -618,7 +600,7 @@ def main(argv: list[str] | None = None) -> None:
         "--split-mode",
         choices=SPLIT_MODES,
         default=None,
-        help="Part packing policy; default reads meta.json split_mode or balanced",
+        help="Part packing policy; default reads meta.json split_mode or greedy",
     )
     parser.add_argument("--no-split-md", action="store_true")
     parser.add_argument(

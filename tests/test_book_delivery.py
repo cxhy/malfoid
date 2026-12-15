@@ -175,11 +175,27 @@ def test_split_markdown_per_chapter_rejects_an_oversized_chapter() -> None:
         raise AssertionError("oversized chapter should be rejected")
 
 
-def test_split_markdown_balances_chapter_boundaries() -> None:
+def test_split_markdown_fills_each_part_in_chapter_order() -> None:
     markdown = "\n\n".join(f"# 第{i}章\n\n{'字' * 10}" for i in range(1, 5)) + "\n"
     parts = book_delivery.split_markdown(markdown, 40)
     assert len(parts) == 2
     assert [len(part) for part in parts] == [37, 37]
+
+
+def test_split_markdown_greedily_packs_chapters_instead_of_balancing() -> None:
+    # Total is 141 chars and the limit is 100: balancing would split 47/94,
+    # greedy packing fills the first Part with chapters 1-2 (96 chars).
+    markdown = "\n\n".join(f"# 第{i}章\n\n{'字' * 40}" for i in range(1, 4)) + "\n"
+    parts = book_delivery.split_markdown(markdown, 100)
+    assert len(parts) == 2
+    assert "# 第1章" in parts[0] and "# 第2章" in parts[0]
+    assert "# 第3章" not in parts[0]
+    assert "# 第3章" in parts[1]
+
+
+def test_split_mode_accepts_legacy_balanced_alias() -> None:
+    assert book_delivery._resolve_split_mode("balanced") == "greedy"
+    assert book_delivery._resolve_split_mode(None) == "greedy"
 
 
 def test_split_markdown_rejects_a_single_oversized_chapter() -> None:

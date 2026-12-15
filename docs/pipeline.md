@@ -268,9 +268,9 @@ changes can be tested without overwriting the full review.
 Review scope must match the delivery unit: a chapter delivery is reviewed
 chapter-scoped, a Part delivery is reviewed over that Part's chapter set, and a
 full-book delivery is reviewed book-wide. Every delivery needs at least one review
-round at its own scope. Because `--parts` recomputes Part boundaries from the
-currently translated chapters, re-run the Part-scoped review if a Part's chapter set
-grows.
+round at its own scope. `--parts` fills each Part with consecutive chapters up to the
+split limit, so a Part's boundary depends only on the chapters before it; adding
+later chapters never changes an already-delivered Part's chapter set.
 
 ## 6. Fix review issues
 
@@ -447,9 +447,11 @@ Delivery modes:
 
 - **Full book** — writes `<title>.md` + `<title>.html`. If Markdown exceeds
   `--split-md-chars` (default 90,000), it also writes chapter-boundary parts
-  `<title> - Part N.md`. `balanced` packs chapters into the fewest parts;
-  `per-chapter` writes one `<title> - Ch NN.md` + `.html` per chapter instead of
-  Part files. Parts never split inside a chapter.
+  `<title> - Part N.md`. `greedy` (the default) fills each Part with consecutive
+  chapters in order, taking the next chapter while it stays under the limit; it
+  does not compute an average Part length from the total. `per-chapter` writes
+  one `<title> - Ch NN.md` + `.html` per chapter instead of Part files. Parts
+  never split inside a chapter.
 - **Selected chapters** — `--chapters` writes `<title> - Ch NN.md` + `.html` and does
   not write full-book files, so an unfinished book never looks complete.
 
@@ -584,8 +586,9 @@ downloads/<series-id>/
 3. Unchanged segments carry targets forward by `source_hash`; changed chapters and
    stale chapter files are archived under `archive/<timestamp>/`.
 4. Translate and polish only the added or changed chapters. When enough translated
-   chapters form one Part, review and fix that Part's chapter set and deliver it with
-   `--parts`; a short book or chapter-by-chapter delivery uses `--chapters`. Keep
+   chapters form one Part under the split limit, review and fix that Part's chapter
+   set and deliver it with `--parts`; Part boundaries stay fixed once formed, so
+   later chapters do not shift earlier Parts; a short book or chapter-by-chapter delivery uses `--chapters`. Keep
    `source_complete: false` until the author finishes the book.
 5. Run `book_progress.py` to derive `work_temp/progress.json`; do not maintain a
    second hand-written progress table.
