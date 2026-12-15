@@ -24,7 +24,7 @@
 | Harry Potter and the Sorcerer's Tsundere Book 2 | hp-tsundere-1667660966-book-02 | 15 | ✅ | ✅ |
 | Harry Potter and the Sorcerer's Tsundere Book 3 | hp-tsundere-1667660966-book-03 | 15 | ✅ | ✅ |
 | Harry Potter and the Sorcerer's Tsundere Book 4 | hp-tsundere-1667660966-book-04 | 33 | ✅ | ✅ |
-| Harry Potter and the Sorcerer's Tsundere Book 5 | hp-tsundere-1667660966-book-05 | 37（Ch 0.5–33，源已完结） | 已译 Ch 0.5–31，Ch 32–33 待译 | Part 1 |
+| Harry Potter and the Sorcerer's Tsundere Book 5 | hp-tsundere-1667660966-book-05 | 37（Ch 0.5–33，源已完结） | 已译 Ch 0.5–18，Ch 19–33 待译 | Part 1 |
 | Harry Potter and His First Year of Marriage | hp-first-year-of-marriage-book-01 | 5 | ✅ | ✅ |
 | Harry Potter and His Wedding Day | hp-wedding-book-01 | 8 | ✅ | ✅ |
 | Shattered Hearts | charles-olson-shattered-hearts-book-01 | 4 | ✅ | ✅ |
