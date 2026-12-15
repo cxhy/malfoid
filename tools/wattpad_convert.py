@@ -21,6 +21,7 @@ import argparse
 import json
 import re
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -42,8 +43,15 @@ class WattpadError(RuntimeError):
 
 def _get(url: str) -> bytes:
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(request, timeout=60) as response:
-        return response.read()
+    last_error: Exception | None = None
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                return response.read()
+        except (urllib.error.URLError, TimeoutError) as error:
+            last_error = error
+            time.sleep(1.0 * (attempt + 1))
+    raise WattpadError(f"fetch failed after retries: {url}: {last_error}")
 
 
 def story_parts(story_id: str) -> dict[str, Any]:
@@ -92,7 +100,7 @@ def _select_parts(
 
 def _text_from_part(html: bytes) -> str:
     soup = BeautifulSoup(html.decode("utf-8", errors="replace"), "html.parser")
-    page = soup.select_one("div.page.first-page")
+    page = soup.select_one("div.page")
     if page is None:
         raise WattpadError("part page has no story content")
     paragraphs: list[str] = []
@@ -110,6 +118,49 @@ def _text_from_part(html: bytes) -> str:
     if not paragraphs:
         raise WattpadError("part page has no paragraphs")
     return "\n\n".join(paragraphs)
+
+
+NEXT_PAGE_RE = re.compile(r'"nextPage"\s*:\s*"(https?://[^"]+)"')
+
+
+def _next_page(html: bytes) -> str | None:
+    """Return the URL of the next page of a long part, if Wattpad paginated it."""
+    match = NEXT_PAGE_RE.search(html.decode("utf-8", "replace"))
+    return match.group(1) if match else None
+
+
+def _part_body(part_id: str, cache_dir: Path, delay: float) -> tuple[str, int, int]:
+    """Read every page of a part and concatenate them.
+
+    Wattpad splits long parts into pages (``/page/2`` and so on); reading only
+    the first page silently drops most of the text. Page 1 uses the plain part
+    URL and is cached as ``<id>.html``; later pages are cached as
+    ``<id>.p<N>.html``.
+    """
+    texts: list[str] = []
+    fetched = cached = 0
+    url: str | None = PART.format(part_id=part_id)
+    page_number = 1
+    seen: set[str] = set()
+    while url is not None and url not in seen:
+        seen.add(url)
+        if page_number == 1:
+            cache_path = cache_dir / f"{part_id}.html"
+        else:
+            cache_path = cache_dir / f"{part_id}.p{page_number}.html"
+        if cache_path.is_file():
+            html = cache_path.read_bytes()
+            cached += 1
+        else:
+            html = _get(url)
+            cache_path.write_bytes(html)
+            fetched += 1
+            if delay > 0:
+                time.sleep(delay)
+        texts.append(_text_from_part(html))
+        url = _next_page(html)
+        page_number += 1
+    return "\n\n".join(text for text in texts if text), fetched, cached
 
 
 def convert(
@@ -130,18 +181,10 @@ def convert(
     for part in selected:
         part_id = str(part.get("id") or "")
         title = str(part.get("title") or "")
-        cache_path = cache_dir / f"{part_id}.html"
-        if cache_path.is_file():
-            html = cache_path.read_bytes()
-            cached += 1
-        else:
-            html = _get(PART.format(part_id=part_id))
-            cache_path.write_bytes(html)
-            fetched += 1
-            if delay > 0:
-                time.sleep(delay)
         marker = _marker(title)
-        body = _text_from_part(html)
+        body, part_fetched, part_cached = _part_body(part_id, cache_dir, delay)
+        fetched += part_fetched
+        cached += part_cached
         if body.splitlines()[0].strip() == marker:
             body = "\n".join(body.splitlines()[1:]).lstrip("\n")
         chunks.append(f"{marker}\n\n{body.strip()}")

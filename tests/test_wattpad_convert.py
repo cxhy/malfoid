@@ -35,3 +35,25 @@ def test_text_from_part_drops_notes_and_inline_markers() -> None:
     </body></html>
     """
     assert wattpad_convert._text_from_part(html) == "First paragraph.\n\nSecond paragraph."
+
+
+def test_next_page_reads_pagination_url() -> None:
+    html = b'<script>{"nextPage":"https://www.wattpad.com/1/page/2"}</script>'
+    assert wattpad_convert._next_page(html) == "https://www.wattpad.com/1/page/2"
+    assert wattpad_convert._next_page(b'<script>{"nextPage":null}</script>') is None
+
+
+def test_part_body_reads_all_pages(tmp_path, monkeypatch) -> None:
+    pages = {
+        "https://www.wattpad.com/9": (
+            b'<div class="page first-page"><p>Page one.</p></div>'
+            b'<script>{"nextPage":"https://www.wattpad.com/9/page/2"}</script>'
+        ),
+        "https://www.wattpad.com/9/page/2": (
+            b'<div class="page first-page"><p>Page two.</p></div><script>{"nextPage":null}</script>'
+        ),
+    }
+    monkeypatch.setattr(wattpad_convert, "_get", lambda url: pages[url])
+    body, fetched, cached = wattpad_convert._part_body("9", tmp_path, 0)
+    assert body == "Page one.\n\nPage two."
+    assert (fetched, cached) == (2, 0)
