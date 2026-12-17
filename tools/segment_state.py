@@ -823,9 +823,16 @@ def _repair_block_report(source: str, target: str) -> tuple[str, list[dict], boo
         if not target_paragraphs:
             raise ValueError("source chunk has no target paragraphs")
         if abs(len(source_paragraphs) - len(target_paragraphs)) <= 10:
-            repaired, block_details, block_changed = _repair_paragraph_list(
-                source_paragraphs, target_paragraphs
-            )
+            try:
+                repaired, block_details, block_changed = _repair_paragraph_list(
+                    source_paragraphs, target_paragraphs
+                )
+            except ValueError:
+                if len(source_paragraphs) > len(target_paragraphs):
+                    # Source line breaks may be <br> continuations that the
+                    # translation legitimately joined into one paragraph.
+                    return target, [], False
+                raise
         else:
             repaired, block_details, block_changed = _repair_paragraphs_proportional(
                 source_paragraphs, target_paragraphs
@@ -873,12 +880,7 @@ def _source_units_with_kind(text: str) -> list[tuple[str, str]]:
             continue
         current = f"{current} {value}".strip() if current else value
         next_value = lines[index + 1] if index + 1 < len(lines) else ""
-        if (
-            _ends_sentence(value)
-            or not next_value
-            or _is_separator_block(next_value)
-            or not _starts_continuation(next_value)
-        ):
+        if _ends_sentence(value) or not next_value or _is_separator_block(next_value):
             units.append(("paragraph", current.strip()))
             current = ""
     if current:
