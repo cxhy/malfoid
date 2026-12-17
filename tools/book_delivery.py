@@ -178,14 +178,21 @@ def delivery_paths(book_dir: Path, title: str) -> tuple[Path, Path]:
     return output_dir / f"{name}.md", output_dir / f"{name}.html"
 
 
-def chapter_delivery_paths(book_dir: Path, title: str, chapter: int | float) -> tuple[Path, Path]:
-    """Return the Markdown and HTML delivery paths for one chapter."""
+def chapter_delivery_paths(
+    book_dir: Path, title: str, chapter: int | float, part: int = 0
+) -> tuple[Path, Path]:
+    """Return the Markdown and HTML delivery paths for one chapter.
+
+    ``part`` is the zero-based continuation index used when a single chapter
+    exceeds the part limit and must be split inside the chapter.
+    """
     output_dir = Path(book_dir) / "translation"
     name = safe_title(title)
     label = segment_state.chapter_slug(chapter)
+    suffix = "" if part == 0 else f" - Part {part + 1}"
     return (
-        output_dir / f"{name} - Ch {label}.md",
-        output_dir / f"{name} - Ch {label}.html",
+        output_dir / f"{name} - Ch {label}{suffix}.md",
+        output_dir / f"{name} - Ch {label}{suffix}.html",
     )
 
 
@@ -212,6 +219,63 @@ def render_markdown(book_dir: Path) -> str:
 def _chapter_blocks(markdown: str) -> list[str]:
     blocks = [block for block in re.split(r"(?m)^(?=# )", markdown) if block.strip()]
     return blocks or [markdown]
+
+
+def _split_oversized_chapter(block: str, limit: int) -> list[str]:
+    """Split one chapter that alone exceeds ``limit`` at paragraph boundaries.
+
+    Splitting inside a chapter is allowed only when the chapter itself is larger
+    than the limit; every other chapter stays intact.
+    """
+    if len(block) <= limit:
+        return [block]
+    paragraphs = [paragraph for paragraph in re.split(r"\n\s*\n", block) if paragraph.strip()]
+    if any(len(paragraph) > limit for paragraph in paragraphs):
+        raise ValueError("a paragraph exceeds the Markdown part limit")
+    chunks: list[str] = []
+    current = ""
+    for paragraph in paragraphs:
+        addition = len(paragraph) + (2 if current else 0)
+        if current and len(current) + addition > limit:
+            chunks.append(current)
+            current = paragraph
+        else:
+            current = f"{current}\n\n{paragraph}" if current else paragraph
+    if current:
+        chunks.append(current)
+    return chunks
+
+
+def _expand_oversized_chapters(blocks: list[str], limit: int) -> list[str]:
+    expanded: list[str] = []
+    for block in blocks:
+        expanded.extend(_split_oversized_chapter(block, limit))
+    return expanded
+
+
+def _assign_chapter_blocks(
+    texts: list[str], numbers: list[int | float]
+) -> list[tuple[int | float, int, str]]:
+    """Map per-chapter blocks to chapter numbers and continuation indexes."""
+    assigned: list[tuple[int | float, int, str]] = []
+    chapter_index = 0
+    continuation = 0
+    for text in texts:
+        if text.lstrip().startswith("# "):
+            if chapter_index >= len(numbers):
+                raise ValueError("per-chapter split count does not match chapter state")
+            number = numbers[chapter_index]
+            chapter_index += 1
+            continuation = 0
+        else:
+            if chapter_index == 0:
+                raise ValueError("per-chapter split has no chapter heading")
+            number = numbers[chapter_index - 1]
+            continuation += 1
+        assigned.append((number, continuation, text))
+    if chapter_index != len(numbers):
+        raise ValueError("per-chapter split count does not match chapter state")
+    return assigned
 
 
 def _greedy_partition(sizes: list[int], limit: int) -> list[tuple[int, int]]:
@@ -247,7 +311,7 @@ def split_markdown(markdown: str, limit: int) -> list[str]:
     """Split Markdown at chapter boundaries, filling each Part up to ``limit``."""
     if limit <= 0:
         raise ValueError("Markdown part limit must be positive")
-    blocks = _chapter_blocks(markdown)
+    blocks = _expand_oversized_chapters(_chapter_blocks(markdown), limit)
     sizes = [len(block) for block in blocks]
     ranges = _greedy_partition(sizes, limit)
     return [
@@ -261,16 +325,15 @@ def split_markdown_per_chapter(markdown: str, limit: int) -> list[str]:
 
     This is a book-specific delivery mode: when the Markdown exceeds ``limit``,
     every chapter becomes its own Part instead of packing several chapters into
-    each Part. A chapter larger than the limit is still an error.
+    each Part. A chapter that alone exceeds the limit is split inside at
+    paragraph boundaries, which is the only case where a chapter is split.
     """
     if limit <= 0:
         raise ValueError("Markdown part limit must be positive")
-    blocks = _chapter_blocks(markdown)
+    blocks = _expand_oversized_chapters(_chapter_blocks(markdown), limit)
     sizes = [len(block) for block in blocks]
     if sum(sizes) <= limit:
         return []
-    if any(size > limit for size in sizes):
-        raise ValueError("a chapter block exceeds the Markdown part limit")
     return [block.strip("\n").rstrip() + "\n" for block in blocks]
 
 
@@ -428,8 +491,9 @@ def write_delivery(
     ``per-chapter`` writes one ``<title> - Ch NN`` file per chapter instead of
     Part files, so readers confirm a chapter by its own number. A book can
     override the default with ``"split_mode": "per-chapter"`` in ``meta.json``.
-    A single chapter larger than the limit is an error: parts never split inside
-    a chapter.
+    The limit counts translated Chinese characters, not source characters. A
+    chapter that alone exceeds the limit is split at paragraph boundaries; that
+    is the only case where a chapter is split inside.
     """
     book = Path(book_dir)
     resolved_mode = _resolve_split_mode(split_mode) if split_mode else _meta_split_mode(book)
@@ -481,16 +545,17 @@ def write_delivery(
         if resolved_mode == "per-chapter":
             texts = split_markdown_per_chapter(markdown, split_chars)
             numbers = _chapter_numbers_for_split(book)
-            if len(numbers) != len(texts):
-                raise ValueError("per-chapter split count does not match chapter state")
-            for number, text in zip(numbers, texts):
-                markdown_part, html_part = chapter_delivery_paths(book, resolved_title, number)
+            for number, continuation, text in _assign_chapter_blocks(texts, numbers):
+                markdown_part, html_part = chapter_delivery_paths(
+                    book, resolved_title, number, continuation
+                )
                 markdown_part.write_text(text, encoding="utf-8")
+                suffix = "" if continuation == 0 else f" - Part {continuation + 1}"
                 build_html.build_from(
                     book,
                     markdown_part,
                     html_part,
-                    f"{resolved_title} - Ch {segment_state.chapter_slug(number)}",
+                    f"{resolved_title} - Ch {segment_state.chapter_slug(number)}{suffix}",
                 )
                 parts.append(markdown_part)
         else:

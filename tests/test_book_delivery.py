@@ -165,14 +165,13 @@ def test_write_delivery_reads_per_chapter_mode_from_meta(tmp_path: Path) -> None
     ]
 
 
-def test_split_markdown_per_chapter_rejects_an_oversized_chapter() -> None:
-    markdown = "# 第一章\n\n" + "字" * 50 + "\n"
-    try:
-        book_delivery.split_markdown_per_chapter(markdown, 20)
-    except ValueError as exc:
-        assert "chapter" in str(exc)
-    else:
-        raise AssertionError("oversized chapter should be rejected")
+def test_split_markdown_per_chapter_splits_an_oversized_chapter() -> None:
+    paragraphs = ["字" * 10 for _ in range(5)]
+    markdown = "# 第一章\n\n" + "\n\n".join(paragraphs) + "\n"
+    parts = book_delivery.split_markdown_per_chapter(markdown, 20)
+    assert len(parts) > 1
+    assert parts[0].startswith("# 第一章")
+    assert all(len(part) <= 20 for part in parts)
 
 
 def test_split_markdown_fills_each_part_in_chapter_order() -> None:
@@ -198,14 +197,13 @@ def test_split_mode_accepts_legacy_balanced_alias() -> None:
     assert book_delivery._resolve_split_mode(None) == "greedy"
 
 
-def test_split_markdown_rejects_a_single_oversized_chapter() -> None:
-    markdown = "# 第一章\n\n" + "字" * 50 + "\n"
-    try:
-        book_delivery.split_markdown(markdown, 20)
-    except ValueError as exc:
-        assert "chapter" in str(exc)
-    else:
-        raise AssertionError("oversized chapter should be rejected")
+def test_split_markdown_splits_a_single_oversized_chapter_at_paragraphs() -> None:
+    paragraphs = ["字" * 10 for _ in range(5)]
+    markdown = "# 第一章\n\n" + "\n\n".join(paragraphs) + "\n"
+    parts = book_delivery.split_markdown(markdown, 20)
+    assert len(parts) > 1
+    assert parts[0].startswith("# 第一章")
+    assert all(len(part) <= 20 for part in parts)
 
 
 def test_write_delivery_rejects_forbidden_names(tmp_path: Path) -> None:
