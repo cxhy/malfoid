@@ -270,7 +270,9 @@ chapter-scoped, a Part delivery is reviewed over that Part's chapter set, and a
 full-book delivery is reviewed book-wide. Every delivery needs at least one review
 round at its own scope. `--parts` fills each Part with consecutive chapters up to the
 split limit, so a Part's boundary depends only on the chapters before it; adding
-later chapters never changes an already-delivered Part's chapter set. A book can pin
+later chapters never changes an already-delivered Part's chapter set. The only
+exception is a chapter whose translated text alone exceeds the limit: that chapter
+is split at paragraph boundaries. A book can pin
 that boundary with `part_anchor: {"index": N, "chapter": X}` in `meta.json`:
 incremental `--parts` delivery then starts numbering at Part N from chapter X and
 leaves every earlier Part file untouched.
@@ -450,11 +452,13 @@ Delivery modes:
 
 - **Full book** — writes `<title>.md` + `<title>.html`. If Markdown exceeds
   `--split-md-chars` (default 90,000), it also writes chapter-boundary parts
-  `<title> - Part N.md`. `greedy` (the default) fills each Part with consecutive
-  chapters in order, taking the next chapter while it stays under the limit; it
-  does not compute an average Part length from the total. `per-chapter` writes
-  one `<title> - Ch NN.md` + `.html` per chapter instead of Part files. Parts
-  never split inside a chapter.
+  `<title> - Part N.md`. The limit counts translated Chinese characters, not
+  source English characters. `greedy` (the default) fills each Part with
+  consecutive chapters in order, taking the next chapter while it stays under the
+  limit; it does not compute an average Part length from the total. `per-chapter`
+  writes one `<title> - Ch NN.md` + `.html` per chapter instead of Part files.
+  Parts split inside a chapter only when that chapter alone exceeds the limit, at
+  paragraph boundaries; this is the only allowed in-chapter split.
 - **Selected chapters** — `--chapters` writes `<title> - Ch NN.md` + `.html` and does
   not write full-book files, so an unfinished book never looks complete.
 
