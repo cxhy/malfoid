@@ -197,6 +197,7 @@ Pandoc 在项目 venv 里；`build_html.py` 需要 PATH 中包含 pypandoc 自�
 ## 参考
 
 - `docs/pipeline.md`：流水线契约和目录布局。
+- `docs/usage.md`：按任务的操作手册（下载、接入、翻译、审查、修复、交付）。
 - `CONTRIBUTING.md`：开发验证入口（ruff 检查/格式、pytest）和提交约定。
 - `docs/tools.md`：工具输入输出。
 - `docs/progress.md`：具体作品进度、待办和审查修复记录。
