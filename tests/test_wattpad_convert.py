@@ -57,3 +57,34 @@ def test_part_body_reads_all_pages(tmp_path, monkeypatch) -> None:
     body, fetched, cached = wattpad_convert._part_body("9", tmp_path, 0)
     assert body == "Page one.\n\nPage two."
     assert (fetched, cached) == (2, 0)
+
+
+def test_text_from_part_keeps_inline_emphasis_without_extra_spaces() -> None:
+    html = b"""
+    <html><body>
+    <div class="page first-page">
+      <p><i>Of course</i>, he thought bitterly, <i>Uncle Vernon was talking.</i></p>
+    </div>
+    </body></html>
+    """
+    assert wattpad_convert._text_from_part(html) == (
+        "Of course, he thought bitterly, Uncle Vernon was talking."
+    )
+
+
+def test_marker_normalizes_bare_half_chapter() -> None:
+    assert wattpad_convert._marker("Book 5: Chapter .5") == "Ch 0.5"
+    assert wattpad_convert._chapter_start("Book 5: Chapter .5") == 0.5
+    assert wattpad_convert._marker("Book 5: Chapters .5+1") == "Ch 0.5+1"
+
+
+def test_text_from_part_drops_bare_half_chapter_heading() -> None:
+    html = b"""
+    <html><body>
+    <div class="page first-page">
+      <p>Ch .5Shadow of the Blacks</p>
+      <p>First paragraph.</p>
+    </div>
+    </body></html>
+    """
+    assert wattpad_convert._text_from_part(html) == "First paragraph."

@@ -33,7 +33,8 @@ USER_AGENT = "malfoid-wattpad-convert/1.0"
 API = "https://www.wattpad.com/api/v3/stories/{story_id}"
 PART = "https://www.wattpad.com/{part_id}"
 CHAPTER_RE = re.compile(
-    r"ch(?:apter)?s?\s*(\d+(?:\.\d+)?(?:\s*[-–—+]\s*\d+(?:\.\d+)?)*\s*\+?)", re.I
+    r"ch(?:apter)?s?\s*(\.?\d+(?:\.\d+)?(?:\s*[-–—+]\s*\.?\d+(?:\.\d+)?)*\s*\+?)",
+    re.I,
 )
 
 
@@ -66,19 +67,28 @@ def _part_number(title: str) -> int | None:
     return int(match.group(1)) if match else None
 
 
+def _chapter_token(value: str) -> str:
+    """Normalize a chapter token so a bare ``.5`` becomes ``0.5``."""
+    value = value.strip()
+    value = re.sub(r"(^|[-–—+])\s*\.(\d)", r"\g<1>0.\g<2>", value)
+    return value.replace(" ", "")
+
+
 def _marker(title: str) -> str:
     match = CHAPTER_RE.search(title)
     if not match:
         return title.strip()
-    return "Ch " + match.group(1).replace(" ", "")
+    return "Ch " + _chapter_token(match.group(1))
 
 
 def _chapter_start(title: str) -> float | None:
     match = CHAPTER_RE.search(title)
     if not match:
         return None
-    first = re.match(r"\d+(?:\.\d+)?", match.group(1))
-    return float(first.group(0)) if first else None
+    first = re.match(r"\.?\d+(?:\.\d+)?", match.group(1))
+    if not first:
+        return None
+    return float(_chapter_token(first.group(0)))
 
 
 def _select_parts(
@@ -107,12 +117,15 @@ def _text_from_part(html: bytes) -> str:
     for paragraph in page.find_all("p"):
         for br in paragraph.find_all("br"):
             br.replace_with("\n")
-        text = paragraph.get_text("\n").strip()
+        # Concatenate inline nodes without a separator so italics/spans do not
+        # inject spaces before punctuation ("Of course</i>," stays "Of course,").
+        # Line breaks from <br> are already text nodes after the replacement above.
+        text = paragraph.get_text("").strip()
         if not text:
             continue
         if text == "This chapter has not been fully proofread yet.":
             continue
-        if len(text) <= 80 and re.match(r"^\s*ch(?:apter)?s?\s*\d", text, re.I):
+        if len(text) <= 80 and re.match(r"^\s*ch(?:apter)?s?\s*[.\d]", text, re.I):
             continue
         paragraphs.append(text)
     if not paragraphs:
