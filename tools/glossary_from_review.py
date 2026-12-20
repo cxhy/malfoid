@@ -253,15 +253,18 @@ def _validate(
                     )
                 canonical = set(term.get("canonical_forms") or []) | {term.get("target") or ""}
                 current = list(term.get("forbidden_targets") or [])
+                accepted: list[str] = []
                 for value in forbidden:
                     if value in canonical:
-                        raise GlossaryReviewError(
-                            f"variant {value!r} is already canonical for {term_id!r}"
-                        )
+                        # A canonical spelling cannot be forbidden; the model
+                        # sometimes proposes it for alias-only nickname issues.
+                        continue
                     if value not in current:
                         current.append(value)
-                term["forbidden_targets"] = current
-                variants.append({"term_id": term_id, "forbidden_targets": forbidden})
+                    accepted.append(value)
+                if accepted:
+                    term["forbidden_targets"] = current
+                    variants.append({"term_id": term_id, "forbidden_targets": accepted})
             continue
         if action == "new":
             source = str(decision.get("source") or "").strip()

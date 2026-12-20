@@ -169,3 +169,24 @@ def test_review_glossary_rejects_unresolved(tmp_path: Path) -> None:
         glossary_from_review.align_review_glossary(book, review_dir, client)
     master = json.loads((book.parent.parent / "glossary.json").read_text(encoding="utf-8"))
     assert [item["id"] for item in master["terms"]] == ["Diddy"]
+
+
+def test_review_glossary_drops_variant_that_is_already_canonical(tmp_path: Path) -> None:
+    book = _book(tmp_path, "Harry walked down Magnolia Crescent.", "哈利走在木兰新月街上。")
+    _set_master(book, [_term("Magnolia Crescent", "Magnolia Crescent", "木兰新月路")])
+    review_dir = _review(book, "木兰新月街与术语表不一致。")
+    client = DecisionClient(
+        [
+            {
+                "issue_id": _issue_id(review_dir),
+                "action": "variant",
+                "term_id": "Magnolia Crescent",
+                "forbidden_targets": ["木兰新月路", "木兰新月街"],
+            }
+        ]
+    )
+    result = glossary_from_review.align_review_glossary(book, review_dir, client)
+    assert result["applied"] is True
+    assert result["variants"] == [
+        {"term_id": "Magnolia Crescent", "forbidden_targets": ["木兰新月街"]}
+    ]
