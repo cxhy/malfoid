@@ -60,7 +60,7 @@ def fix_chunk(temp: Path, cid: str) -> bool:
     raw, _ = call(
         base_url,
         api_key,
-        "DeepSeek-V4.1-Flash-1017-TensorFold-Zig",
+        "DeepSeek-V4.1-Flash-1214",
         PROMPT.format(lines=numbered),
         "low",
         6000,

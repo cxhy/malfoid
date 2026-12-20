@@ -41,7 +41,7 @@ DIALOGUE_CONTEXT_BEFORE = 2
 DIALOGUE_CONTEXT_AFTER = 1
 MAX_PROTOCOL_RETRIES = 2
 DEFAULT_MAX_TOKENS = 8192
-DEFAULT_MODEL = os.environ.get("MALFOID_MODEL", "DeepSeek-V4.1-Flash-1017-TensorFold-Zig")
+DEFAULT_MODEL = os.environ.get("MALFOID_MODEL", "DeepSeek-V4.1-Flash-1214")
 
 SYSTEM = "你是一位只读中文小说的读者。你只判断中文是否通顺，不改写、不翻译、不解释设定。"
 

@@ -89,7 +89,7 @@ def build(work: Path, volume: int | None, single: bool, effort: str, max_tokens:
         out, usage = call(
             base_url,
             api_key,
-            "DeepSeek-V4.1-Flash-1017-TensorFold-Zig",
+            "DeepSeek-V4.1-Flash-1214",
             prompt,
             effort,
             max_tokens,
@@ -99,7 +99,7 @@ def build(work: Path, volume: int | None, single: bool, effort: str, max_tokens:
             out, usage = call(
                 base_url,
                 api_key,
-                "DeepSeek-V4.1-Flash-1017-TensorFold-Zig",
+                "DeepSeek-V4.1-Flash-1214",
                 prompt,
                 "none",
                 max_tokens,

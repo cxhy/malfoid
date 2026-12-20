@@ -192,7 +192,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("book_dir", type=Path)
     ap.add_argument(
         "--model",
-        default="DeepSeek-V4.1-Flash-1017-TensorFold-Zig",
+        default="DeepSeek-V4.1-Flash-1214",
     )
     ap.add_argument("--effort", default="low")
     ap.add_argument("--max-tokens", type=int, default=32768)

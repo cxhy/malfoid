@@ -42,7 +42,7 @@ import term_filter
 
 MODELS = Path.home() / ".pi/agent/models.json"
 PROVIDER = "deepseek-v4-1-flash"
-MODEL = "DeepSeek-V4.1-Flash-1017-TensorFold-Zig"
+MODEL = "DeepSeek-V4.1-Flash-1214"
 DIGEST_CHUNK = 8000
 PRESCAN_VERSION = 2
 

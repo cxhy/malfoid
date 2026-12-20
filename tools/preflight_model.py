@@ -128,7 +128,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--model",
-        default=os.environ.get("MALFOID_MODEL", "DeepSeek-V4.1-Flash-1017-TensorFold-Zig"),
+        default=os.environ.get("MALFOID_MODEL", "DeepSeek-V4.1-Flash-1214"),
     )
     parser.add_argument("--effort", default="none")
     parser.add_argument("--max-tokens", type=int, default=512)

@@ -539,7 +539,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("book_dir", type=Path)
     parser.add_argument(
         "--model",
-        default=os.environ.get("MALFOID_MODEL", "DeepSeek-V4.1-Flash-1017-TensorFold-Zig"),
+        default=os.environ.get("MALFOID_MODEL", "DeepSeek-V4.1-Flash-1214"),
     )
     parser.add_argument("--effort", default="low")
     parser.add_argument("--max-tokens", type=int, default=DEFAULT_MAX_TOKENS)

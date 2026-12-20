@@ -37,7 +37,7 @@ import segment_state
 from model_client import call_client
 
 DEFAULT_MAX_TOKENS = 8192
-DEFAULT_MODEL = os.environ.get("MALFOID_MODEL", "DeepSeek-V4.1-Flash-1017-TensorFold-Zig")
+DEFAULT_MODEL = os.environ.get("MALFOID_MODEL", "DeepSeek-V4.1-Flash-1214")
 MAX_PROTOCOL_RETRIES = 2
 MAX_LENGTH_GROWTH = 0.2
 MIN_LENGTH_SLACK = 20

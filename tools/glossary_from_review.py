@@ -423,7 +423,7 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("book_dir", type=Path)
     parser.add_argument("--review-dir", type=Path, required=True)
-    parser.add_argument("--model", default="DeepSeek-V4.1-Flash-1017-TensorFold-Zig")
+    parser.add_argument("--model", default="DeepSeek-V4.1-Flash-1214")
     parser.add_argument("--effort", default="low")
     parser.add_argument("--max-tokens", type=int, default=DEFAULT_MAX_TOKENS)
     parser.add_argument("--dry-run", action="store_true")

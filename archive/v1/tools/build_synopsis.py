@@ -124,16 +124,14 @@ def build(work: Path, volumes: list[int], single: bool, effort: str, max_tokens:
             f"本卷：{label}（卷号/年级用中文数字，例如 第一卷（一年级））\n\n"
             f"中文润色稿：\n\n{text}"
         )
-        out, usage = call(
-            base_url, api_key, "DeepSeek-V4.1-Flash-1017-TensorFold-Zig", prompt, effort, max_tokens
-        )
+        out, usage = call(base_url, api_key, "DeepSeek-V4.1-Flash-1214", prompt, effort, max_tokens)
         out = clean(out)
         if "主要剧情" not in out or len(out) < 300:
             # reasoning overflow: retry without reasoning before giving up
             retry_out, retry_usage = call(
                 base_url,
                 api_key,
-                "DeepSeek-V4.1-Flash-1017-TensorFold-Zig",
+                "DeepSeek-V4.1-Flash-1214",
                 prompt,
                 "none",
                 max_tokens,
