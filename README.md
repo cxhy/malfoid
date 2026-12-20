@@ -5,7 +5,7 @@
 [简体中文](README.md) · [English](README.en.md)
 
 [![Tests](https://github.com/cxhy/malfoid/actions/workflows/tests.yml/badge.svg)](https://github.com/cxhy/malfoid/actions/workflows/tests.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
 [![Python 3.11 | 3.13](https://img.shields.io/badge/python-3.11%20%7C%203.13-blue.svg)](pyproject.toml)
 
 malfoid 把 AO3、FicHub、PDF、TXT、EPUB 和 Wattpad 原文接入成章节对齐的 Markdown 与段落级
@@ -191,7 +191,9 @@ malfoid 只翻译你有权翻译的作品：公有领域文本、获得许可的
 
 ## 许可
 
-MIT。`.pi/skills/` 下的 vendored skills 保留各自的上游 MIT 许可，见
+本项目采用 [MITNC-1.0（MIT + NO CLAUDE）](LICENSE)，即在 MIT 条款基础上排除 Anthropic, PBC（含 Claude、Claude Code 等）及其关联方。该协议属于 source-available，并非 OSI 批准的开源协议。
+
+`.pi/skills/` 下的 vendored skills 保留各自的上游 MIT 许可，见
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ## 致谢

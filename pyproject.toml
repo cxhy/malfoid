@@ -4,12 +4,11 @@ version = "0.1.0"
 description = "A local-first translation pipeline for long-form fiction (AO3 / FicHub / PDF sources), with glossary-first translation, polish and independent proofreading."
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "MIT" }
+license = { text = "LicenseRef-MITNC-1.0" }
 authors = [{ name = "malfoid contributors" }]
 keywords = ["translation", "fanfiction", "markdown", "glossary", "proofreading"]
 classifiers = [
     "Programming Language :: Python :: 3",
-    "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
 ]
 dependencies = [

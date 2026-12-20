@@ -9,7 +9,7 @@
 > [docs/usage.md](docs/usage.md) (Chinese).
 
 [![Tests](https://github.com/cxhy/malfoid/actions/workflows/tests.yml/badge.svg)](https://github.com/cxhy/malfoid/actions/workflows/tests.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
 [![Python 3.11 | 3.13](https://img.shields.io/badge/python-3.11%20%7C%203.13-blue.svg)](pyproject.toml)
 
 Malfoid turns AO3, FicHub, PDF, TXT, EPUB and Wattpad sources into chapter-aligned
@@ -219,7 +219,9 @@ translations and generated books stay out of Git by default.
 
 ## License
 
-MIT. Vendored skills under `.pi/skills/` retain their upstream MIT licenses; see
+This project is licensed under [MITNC-1.0 (MIT + NO CLAUDE)](LICENSE), MIT-style terms excluding Anthropic, PBC (including Claude, Claude Code, and affiliates). It is source-available, not an OSI-approved open-source license.
+
+Vendored skills under `.pi/skills/` retain their upstream MIT licenses; see
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Acknowledgements
